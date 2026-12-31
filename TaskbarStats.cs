@@ -361,6 +361,8 @@ class Stats {
 }
 
 static class Draw {
+    // 圓角統一依 Windows 11 規範：視窗與卡片 8、按鈕與列 4；進度條為全圓角
+    public const float Big = 8, Small = 4;
     public static readonly Color Blue = Color.FromArgb(86, 156, 255), Green = Color.FromArgb(80, 200, 120), Purple = Color.FromArgb(178, 132, 255),
         Orange = Color.FromArgb(255, 170, 70), Teal = Color.FromArgb(70, 200, 210), Red = Color.FromArgb(255, 95, 90);
     public static readonly Color Ink = Color.FromArgb(240, 240, 240), Dim = Color.FromArgb(198, 198, 204);
@@ -510,7 +512,7 @@ class Bar : Form {
         var bmp = new Bitmap((int)(Ws[level] * s), (int)(H * s), PixelFormat.Format32bppPArgb);
         using (var g = Graphics.FromImage(bmp)) using (var small = Draw.F(10.5f * s, false)) using (var big = Draw.F(14 * s, true)) {
             g.Clear(Color.FromArgb(1, 0, 0, 0)); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            if (solid) using (var p = Draw.Round(new RectangleF(0, 0, bmp.Width - 1, bmp.Height - 1), 14 * s)) using (var b = new SolidBrush(Color.FromArgb(225, 28, 28, 31))) g.FillPath(b, p);
+            if (solid) using (var p = Draw.Round(new RectangleF(0, 0, bmp.Width - 1, bmp.Height - 1), 2 * Draw.Big * s)) using (var b = new SolidBrush(Color.FromArgb(225, 28, 28, 31))) g.FillPath(b, p);
             // 網速 | CPU | GPU | 顯示記憶體 | RAM
             float x = 8 * s;
             if (level == 0) {
@@ -571,7 +573,7 @@ class Panel2 : Form {
         public static string CpuName = ""; static readonly double BaseMhz = ReadBase();
         static double ReadBase() { try { using (var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0")) { CpuName = ((string)k.GetValue("ProcessorNameString", "")).Replace("(R)", "").Replace("(TM)", "").Trim(); int a = CpuName.IndexOf(" CPU"); if (a > 0) CpuName = CpuName.Substring(0, a); return Convert.ToDouble(k.GetValue("~MHz", 0)); } } catch { return 0; } }
         static Proc[] Top(IEnumerable<Proc> e, Func<Proc, double> f, int n) { return e.Where(x => f(x) > 0).OrderByDescending(f).Take(n).ToArray(); }
-        Data last; public bool Fresh;
+        Data last; public bool Fresh; string lastPage = "";
         public Data Next(string page, Stats st) {
             var d = new Data(); double dt = sw.Elapsed.TotalSeconds; bool full = last == null || prev == null || dt >= (last.Cpu.Length == 0 ? 0.4 : 0.9);
             Dictionary<int, double> vr = null;
@@ -602,7 +604,7 @@ class Panel2 : Form {
                 pc = c; if (mhz == null) mhz = new Sys.Pdh(@"\Processor Information(_Total)\% Processor Performance"); else foreach (var v in mhz.Read().Values) d.Mhz = BaseMhz * v / 100;
             }
             d.Usb = last != null ? last.Usb : d.Usb; if (tick % 5 == 0 || page == "usb") try { int np; d.Usb = Usb.List(out np); } catch { }
-            if (tick++ % 5 == 0) Sys.Space(st.Disks); if (page == "disk" && (tick % 5 == 1 || st.Disks.All(x => x.Temp == int.MinValue))) Sys.Temps(st.Disks);
+            if (tick++ % 5 == 0) Sys.Space(st.Disks); if (page == "disk" && (tick % 5 == 1 || lastPage != "disk")) Sys.Temps(st.Disks); lastPage = page;
             Fresh = last == null; return last = d;
         }
         public void Dispose() { if (mhz != null) mhz.Dispose(); if (vram != null) vram.Dispose(); }
@@ -751,7 +753,7 @@ class Panel2 : Form {
         void Pane(float h, bool ov, float px, float pw) {   // 卡片：均勻填色，四邊等寬的細線（對齊像素，不會有粗有細）
             float w = Math.Max(1, (float)Math.Round(0.75f * s)), a = (float)Math.Round(px * s), b0 = (float)Math.Round(y * s);
             var r = new RectangleF(a + w / 2, b0 + w / 2, (float)Math.Round((px + pw) * s) - a - w, (float)Math.Round((y + h) * s) - b0 - w); g.PixelOffsetMode = PixelOffsetMode.Half;
-            using (var p = Draw.Round(r, 20 * s)) { using (var b = new SolidBrush(Color.FromArgb(ov ? 38 : 20, 255, 255, 255))) g.FillPath(b, p); using (var pen = new Pen(Color.FromArgb(ov ? 70 : 34, 255, 255, 255), w)) g.DrawPath(pen, p); }
+            using (var p = Draw.Round(r, 2 * Draw.Big * s)) { using (var b = new SolidBrush(Color.FromArgb(ov ? 38 : 20, 255, 255, 255))) g.FillPath(b, p); using (var pen = new Pen(Color.FromArgb(ov ? 70 : 34, 255, 255, 255), w)) g.DrawPath(pen, p); }
             g.PixelOffsetMode = PixelOffsetMode.Default;
         }
         void Meter(float x, float yy, float w, float h, double v, Color c) { Box(x, yy, w, h, h / 2, Track); v = Math.Max(0, Math.Min(100, v)); if (v > 0) Box(x, yy, Math.Max(h, (float)(w * v / 100)), h, h / 2, v >= 90 ? Draw.Red : c); }
@@ -778,10 +780,10 @@ class Panel2 : Form {
         }
         // 共用標題列：返回、標題、說明、釘選
         void Head(string name, string sub, bool back) {
-            float x = P + 4; if (back) { if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(new RectangleF(P, 8, 150, 28), "back")); if (hover == "back") Box(P, 8, 34 + Wd(name, 15, true), 28, 8, Over);
+            float x = P + 4; if (back) { if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(new RectangleF(P, 8, 150, 28), "back")); if (hover == "back") Box(P, 8, 34 + Wd(name, 15, true), 28, Draw.Small, Over);
                 using (var pen = new Pen(Draw.Ink, 1.8f * s)) { pen.StartCap = pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round; g.DrawLines(pen, new[] { new PointF((x + 10) * s, 17 * s), new PointF((x + 5) * s, 22 * s), new PointF((x + 10) * s, 27 * s) }); } x += 20; }
             T(name, 15, true, Draw.Ink, x, 12); float px = P + CW - 28; TR(Cut(sub, 11, px - 14 - x - Wd(name, 15, true)), 11, false, Draw.Dim, px - 6, 15.5f);
-            if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(new RectangleF(px, 8, 28, 28), "pin")); if (pinned || hover == "pin") Box(px, 8, 28, 28, 8, pinned ? Color.FromArgb(hover == "pin" ? 120 : 80, Draw.Blue) : Over);
+            if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(new RectangleF(px, 8, 28, 28), "pin")); if (pinned || hover == "pin") Box(px, 8, 28, 28, Draw.Small, pinned ? Color.FromArgb(hover == "pin" ? 120 : 80, Draw.Blue) : Over);
             var st0 = g.Save(); g.TranslateTransform((px + 14) * s, 22 * s); g.RotateTransform(pinned ? 0 : 40); var ink = pinned ? Color.White : Draw.Dim;   // 圖釘
             using (var b = new SolidBrush(ink)) using (var pen = new Pen(ink, 1.5f * s)) { pen.StartCap = pen.EndCap = LineCap.Round; g.FillRectangle(b, -2.6f * s, -6.5f * s, 5.2f * s, 7 * s); g.DrawLine(pen, -4 * s, -6.7f * s, 4 * s, -6.7f * s); g.DrawLine(pen, -5 * s, 0.8f * s, 5 * s, 0.8f * s); g.DrawLine(pen, 0, 1 * s, 0, 7 * s); }
             g.Restore(st0); y = 44;
@@ -811,7 +813,7 @@ class Panel2 : Form {
         static IEnumerable<Disk> Order(List<Disk> l) { return l.OrderBy(a => a.Letters == "" ? "~" + a.Num : a.Letters); }
         static string Name(Disk k) { return k.Letters == "" ? "#" + k.Num : string.Join(" ", k.Letters.Split(' ').Select(a => a + ":")); }
         static string Up() { var t = TimeSpan.FromMilliseconds(Sys.GetTickCount64()); return t.Days > 0 ? t.Days + " 天 " + t.Hours + " 小時" : t.Hours + " 小時 " + t.Minutes + " 分"; }
-        void Btn(string t, float x, float yy, string link, Color c) { Box(x, yy, 42, 18, 5, hover == link ? Color.FromArgb(255, c) : Color.FromArgb(190, c)); T(t, 11, false, Color.White, x + (42 - Wd(t, 11, false)) / 2, yy + 1.5f); if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(new RectangleF(x, yy, 42, 18), link)); }
+        void Btn(string t, float x, float yy, string link, Color c) { Box(x, yy, 42, 18, Draw.Small, hover == link ? Color.FromArgb(255, c) : Color.FromArgb(190, c)); T(t, 11, false, Color.White, x + (42 - Wd(t, 11, false)) / 2, yy + 1.5f); if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(new RectangleF(x, yy, 42, 18), link)); }
         public string ask, note; public int askN;
         void List(string title, IEnumerable<Proc> ps, int rows, Func<Proc, string> txt, Func<Proc, double> val, double max, Color c) {
             if (rows == 0) rows = Math.Max(1, (int)((H - P - y - 40) / 20)); float card = H - P - y;   // 排行填滿剩餘高度
@@ -820,11 +822,11 @@ class Panel2 : Form {
             foreach (var x in a) {
                 var rr = new RectangleF(P + 8, q - 2, CW - 16, 20); bool can = Sys.CanEnd(x.Name);
                 if (ask == x.Name) {   // 二次確認
-                    Box(rr.X, rr.Y, rr.Width, rr.Height, 5, Color.FromArgb(110, Draw.Red)); T(Cut("結束「" + x.Name + "」？", 12, 130) + "（" + askN + " 個）", 12, false, Color.White, P + 14, q);
+                    Box(rr.X, rr.Y, rr.Width, rr.Height, Draw.Small, Color.FromArgb(110, Draw.Red)); T(Cut("結束「" + x.Name + "」？", 12, 130) + "（" + askN + " 個）", 12, false, Color.White, P + 14, q);
                     float bx = P + CW - 100; Btn("結束", bx, q - 1, "end!", Draw.Red); Btn("取消", bx + 46, q - 1, "end0", Color.FromArgb(110, 110, 118)); q += 20; continue;
                 }
-                if (can && hits != null) hits.Add(new KeyValuePair<RectangleF, string>(rr, "end:" + x.Name)); if (can && hover == "end:" + x.Name) Box(rr.X, rr.Y, rr.Width, rr.Height, 5, Over);
-                Box(P + 8, q - 1, (float)((CW - 16) * Math.Min(1, val(x) / max)), 18, 4, Color.FromArgb(75, c)); T(Cut(x.Name, 12, 220), 12, false, Draw.Ink, P + 14, q); TR(txt(x), 12, false, Draw.Ink, P + CW - 14, q); q += 20; }
+                if (can && hits != null) hits.Add(new KeyValuePair<RectangleF, string>(rr, "end:" + x.Name)); if (can && hover == "end:" + x.Name) Box(rr.X, rr.Y, rr.Width, rr.Height, Draw.Small, Over);
+                Box(P + 8, q - 1, (float)((CW - 16) * Math.Min(1, val(x) / max)), 18, Draw.Small, Color.FromArgb(75, c)); T(Cut(x.Name, 12, 220), 12, false, Draw.Ink, P + 14, q); TR(txt(x), 12, false, Draw.Ink, P + CW - 14, q); q += 20; }
             y += card;
         }
         void Big(string val, Color c, string right, Hist h, float max, Hist h2, Color c2, float gh = 66, string ago = "3 分鐘前") {
@@ -838,7 +840,7 @@ class Panel2 : Form {
         void Cpu() {
             Head("處理器", Collector.CpuName, true); Big(st.Cpu.Last.ToString("0") + "%", Hot(st.Cpu.Last, Draw.Blue), "", st.Cpu, 100, null, Draw.Blue);
             int n = Environment.ProcessorCount, per = Math.Min(n, 16), rows = (n + per - 1) / per; float h = 34 + rows * 46 + 4; CardBox(h, null); T("核心使用率", 12, false, Draw.Dim, P + 14, y + 10); float bw = (CW - 28 - (per - 1) * 6) / per;
-            for (int i = 0; i < n; i++) { float v = i < d.Cores.Length ? d.Cores[i] : 0, x = P + 14 + i % per * (bw + 6), q = y + 32 + i / per * 46; Box(x, q, bw, 40, 4, Track); if (v > 0) { float f = Math.Max(3, 40 * v / 100); Box(x, q + 40 - f, bw, f, Math.Min(4, f / 2), Hot(v, Draw.Blue)); } } y += h + 8;
+            for (int i = 0; i < n; i++) { float v = i < d.Cores.Length ? d.Cores[i] : 0, x = P + 14 + i % per * (bw + 6), q = y + 32 + i / per * 46; Box(x, q, bw, 40, Draw.Small, Track); if (v > 0) { float f = Math.Max(3, 40 * v / 100); Box(x, q + 40 - f, bw, f, Math.Min(Draw.Small, f / 2), Hot(v, Draw.Blue)); } } y += h + 8;
             Facts("使用者", d.User.ToString("0.0") + "%", "系統", d.Kernel.ToString("0.0") + "%", "時脈", d.Mhz > 0 ? (d.Mhz / 1000).ToString("0.00") + " GHz" : "—", "運作時間", Up(), "處理程序", d.Perf.Procs.ToString("N0"), "執行緒", d.Perf.Threads.ToString("N0"));
             List("CPU 使用率排行", d.Cpu, 0, a => a.Cpu.ToString("0.0") + "%", a => a.Cpu, 100, Draw.Blue);
         }
