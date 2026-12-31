@@ -422,7 +422,8 @@ static class Draw {
 }
 
 class Bar : Form {
-    public const int W = 416, H = 44; static readonly int[] Ws = { 416, 332, 168 };   // 完整 / 無網速 / 只有 CPU、GPU
+    public const int W = 416, H = 44; static readonly int[] Wide = { 416, 332, 168 }, Slim = { 216, 174, 90 };   // 完整 / 無網速 / 只有 CPU、GPU
+    public static bool Compact = true; static int[] Ws { get { return Compact ? Slim : Wide; } }   // 精簡：數字在圓內
     int level; volatile int iconsRight; int probing; long probed;
     readonly Stats st = new Stats(); readonly System.Windows.Forms.Timer sample = new System.Windows.Forms.Timer(), follow = new System.Windows.Forms.Timer();
     readonly ContextMenuStrip menu = new ContextMenuStrip(); Panel2 panel; long panelClosed; readonly List<Panel2> pins = new List<Panel2>(); readonly List<string> savedPins = new List<string>();
@@ -458,6 +459,7 @@ class Bar : Form {
         add(m, Lang.L("開啟工作管理員", "Open Task Manager"), false, () => { try { Process.Start("taskmgr.exe"); } catch { } }); m.Add(new ToolStripSeparator());
         add(m, Lang.L("警示通知（過熱、空間不足、停電）", "Alerts (heat, low space, power outage)"), notify, () => { notify = !notify; Save(); });
         add(m, Lang.L("傳送測試通知", "Send test notification"), false, () => Tell(Lang.L("測試通知", "Test notification"), Lang.L("警示通知運作正常。", "Alerts are working."))); m.Add(new ToolStripSeparator());
+        add(m, Lang.L("精簡顯示（中鍵切換）", "Compact view (middle-click)"), Compact, Style);
         add(m, Lang.L("顯示在副螢幕", "Show on second display"), second, () => { second = !second; offset = 0; Save(); });
         add(m, Lang.L("工具列隱藏時仍顯示（OLED 螢幕不建議）", "Keep visible when taskbar hides (not advised on OLED)"), pinned, () => { pinned = !pinned; Save(); });
         add(m, Lang.L("重設位置", "Reset position"), false, () => { offset = 0; Save(); }); add(m, Lang.L("開機自動啟動", "Start with Windows"), IsRun(), () => ToggleRun());
@@ -467,9 +469,9 @@ class Bar : Form {
     void Load2() {
         Lang.Set("auto");
         try { foreach (var l in File.ReadAllLines(ini)) { var a = l.Split('='); if (a.Length != 2) continue;
-            if (a[0] == "lang") Lang.Set(a[1]); if (a[0] == "notify") notify = a[1] == "1"; if (a[0] == "pin") savedPins.Add(a[1]); if (a[0] == "offset") int.TryParse(a[1], out offset); if (a[0] == "pinned") pinned = a[1] == "1"; if (a[0] == "second") second = a[1] == "1"; } } catch { }
+            if (a[0] == "compact") Compact = a[1] == "1"; if (a[0] == "lang") Lang.Set(a[1]); if (a[0] == "notify") notify = a[1] == "1"; if (a[0] == "pin") savedPins.Add(a[1]); if (a[0] == "offset") int.TryParse(a[1], out offset); if (a[0] == "pinned") pinned = a[1] == "1"; if (a[0] == "second") second = a[1] == "1"; } } catch { }
     }
-    void Save() { try { File.WriteAllLines(ini, new[] { "offset=" + offset, "pinned=" + (pinned ? 1 : 0), "second=" + (second ? 1 : 0), "notify=" + (notify ? 1 : 0), "lang=" + Lang.Mode }.Concat(pins.Select(p => { var q = p.Saved; return "pin=" + q.X + "," + q.Y + "," + p.PageName; }))); } catch { } }
+    void Save() { try { File.WriteAllLines(ini, new[] { "offset=" + offset, "pinned=" + (pinned ? 1 : 0), "second=" + (second ? 1 : 0), "notify=" + (notify ? 1 : 0), "lang=" + Lang.Mode, "compact=" + (Compact ? 1 : 0) }.Concat(pins.Select(p => { var q = p.Saved; return "pin=" + q.X + "," + q.Y + "," + p.PageName; }))); } catch { } }
     void Hook(Panel2 p) {   // 釘選後脫離工具列，成為獨立視窗並記住位置；可同時釘選多個
         p.Changed = q => { if (!pins.Contains(q)) { pins.Add(q); if (panel == q) panel = null; } Save(); };
         p.FormClosed += delegate(object o, FormClosedEventArgs e) { if (panel == p) { panel = null; panelClosed = Environment.TickCount; } if (pins.Remove(p) && e.CloseReason != CloseReason.WindowsShutDown && !quitting) Save(); };
@@ -535,6 +537,11 @@ class Bar : Form {
         using (var g = Graphics.FromImage(bmp)) using (var small = Draw.F(10.5f * s, false)) using (var big = Draw.F(14 * s, true)) {
             g.Clear(Color.FromArgb(1, 0, 0, 0)); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             if (solid) using (var p = Draw.Round(new RectangleF(0, 0, bmp.Width - 1, bmp.Height - 1), 2 * Draw.Big * s)) using (var b = new SolidBrush(Color.FromArgb(225, 28, 28, 31))) g.FillPath(b, p);
+            if (Compact) {
+                float cx = 24 * s, cy = H * s / 2, step = 42 * s; if (level == 0) { NetDot(g, cx, cy, s, st.Up.Last, st.Down.Last); cx += step; }
+                Dot(g, cx, cy, s, "CPU", st.Cpu.Last, Draw.Blue, true); cx += step; Dot(g, cx, cy, s, "GPU", st.Gpu.Last, Draw.Green, st.HasGpu); cx += step; if (level == 2) return bmp;
+                Dot(g, cx, cy, s, "VRAM", st.Vram.Last, Draw.Teal, st.HasGpu); cx += step; Dot(g, cx, cy, s, "RAM", st.Ram.Last, Draw.Purple, true); return bmp;
+            }
             // 網速 | CPU | GPU | 顯示記憶體 | RAM
             float x = 8 * s;
             if (level == 0) {
@@ -550,6 +557,20 @@ class Bar : Form {
         }
         return bmp;
     }
+    const float Dia = 37;   // 圓的直徑
+    static void Mid(Graphics g, string t, string font, float px, Color c, float cx, float top) { using (var f = new Font(font, px, FontStyle.Regular, GraphicsUnit.Pixel)) { float w = g.MeasureString(t, f, 9999, StringFormat.GenericTypographic).Width; Draw.Text(g, t, f, c, cx - w / 2, top); } }
+    static void Arc(Graphics g, float cx, float cy, float s, float from, float sweep, Color c) { float r = (Dia / 2 - 1.5f) * s; if (sweep == 0) return; using (var p = new Pen(c, 2.8f * s)) { p.StartCap = p.EndCap = LineCap.Round; g.DrawArc(p, cx - r, cy - r, 2 * r, 2 * r, from, sweep); } }
+    static void Dot(Graphics g, float cx, float cy, float s, string name, float v, Color c, bool ok) {
+        bool hot = v >= 90 && name != "GPU"; if (hot) c = Draw.Red; Arc(g, cx, cy, s, 0, 360, Color.FromArgb(60, 255, 255, 255)); if (ok) Arc(g, cx, cy, s, -90, 3.6f * Math.Max(0, Math.Min(100, v)), c);
+        Mid(g, ok ? v.ToString("0") : "—", "Segoe UI Semibold", 14 * s, hot ? Draw.Red : Draw.Ink, cx, cy - 13 * s); Mid(g, name, "Segoe UI Semibold", 7.5f * s, c, cx, cy + 3.5f * s);
+    }
+    static string Short(float v) { v /= 1024; if (v < 999.5f) return v.ToString("0") + "K"; v /= 1024; return v.ToString(v < 9.95f ? "0.0" : "0") + "M"; }
+    static float Log(float v) { return v < 1024 ? 0 : (float)Math.Min(1, Math.Log10(v / 1024) / 5); }   // 對數刻度：1 KB/s 到 100 MB/s
+    static void NetDot(Graphics g, float cx, float cy, float s, float up, float down) {   // 上半圈上傳、下半圈下載，皆由左至右
+        var tr = Color.FromArgb(60, 255, 255, 255); Arc(g, cx, cy, s, 189, 162, tr); Arc(g, cx, cy, s, 171, -162, tr); Arc(g, cx, cy, s, 189, 162 * Log(up), Draw.Orange); Arc(g, cx, cy, s, 171, -162 * Log(down), Draw.Teal);
+        Mid(g, Short(up), "Segoe UI Semibold", 10 * s, Draw.Orange, cx, cy - 13.5f * s); Mid(g, Short(down), "Segoe UI Semibold", 10 * s, Draw.Teal, cx, cy - 0.5f * s);
+    }
+    void Style() { Compact = !Compact; Save(); Follow(); if (shown) Render(); }
     static void Mod(Graphics g, float x, float s, string name, float v, Color c, Font small, Font big, bool ok) {
         bool hot = v >= 90 && name != "GPU";   // 顯示卡滿載屬正常使用，不標紅
         Draw.Ring(g, x, 8 * s, 28 * s, ok ? v : 0, hot ? Draw.Red : c, s);
@@ -571,6 +592,7 @@ class Bar : Form {
     }
     protected override void OnMouseUp(MouseEventArgs e) {
         if (e.Button == MouseButtons.Right) { BuildMenu(); N.SetForegroundWindow(menu.Handle); N.RECT mr; N.GetWindowRect(Handle, out mr); menu.Show(new Point(Cursor.Position.X, mr.T - (int)(8 * s)), ToolStripDropDownDirection.AboveRight); return; }
+        if (e.Button == MouseButtons.Middle) { Style(); return; }
         if (!pressed) return; pressed = false; Capture = false;
         if (dragging) { Save(); return; }
         if (panel != null) { panel.Shut(); return; }
