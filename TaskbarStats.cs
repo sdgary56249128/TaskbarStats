@@ -18,7 +18,8 @@ using Microsoft.Win32;
 
 [assembly: System.Reflection.AssemblyTitle("TaskbarStats")]
 [assembly: System.Reflection.AssemblyProduct("TaskbarStats")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyDescription("Taskbar performance monitor")]
+[assembly: System.Reflection.AssemblyVersion(Program.Ver)]
 
 static class N {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
@@ -414,7 +415,7 @@ class Bar : Form {
     readonly Stats st = new Stats(); readonly System.Windows.Forms.Timer sample = new System.Windows.Forms.Timer(), follow = new System.Windows.Forms.Timer();
     Flyout menu; long menuClosed; Panel2 panel; long panelClosed; readonly List<Panel2> pins = new List<Panel2>(); readonly List<string> savedPins = new List<string>();
     float s = 1; bool solid, shown, pinned, second; int offset; Point down; int downOff; bool dragging, pressed;
-    readonly string ini = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini");
+    readonly string ini = Program.DataFile("settings.ini");
     N.HOOK hook; IntPtr hookId, trayWnd;   // 工具列一移動就收到通知，不必一直輪詢
     void Watch(IntPtr tray) {
         if (tray == trayWnd) return; if (hookId != IntPtr.Zero) N.UnhookWinEvent(hookId); trayWnd = tray;
@@ -453,7 +454,7 @@ class Bar : Form {
         l.Add(Flyout.Go(0xE9D9, Lang.L("工作管理員", "Task Manager"), () => { try { Process.Start("taskmgr.exe"); } catch { } }));
         l.Add(Flyout.Go(0xE72C, Lang.L("重設位置", "Reset position"), () => { offset = 0; Save(); Follow(); }));
         l.Add(Flyout.Go(0xE724, Lang.L("傳送測試通知", "Send test notification"), () => Tell(Lang.L("測試通知", "Test notification"), Lang.L("警示通知運作正常。", "Alerts are working."))));
-        l.Add(Flyout.Line()); l.Add(Flyout.Go(0xE711, Lang.L("結束", "Exit"), Close)); return l;
+        l.Add(Flyout.Line()); var exit = Flyout.Go(0xE711, Lang.L("結束", "Exit"), Close); exit.Note = "v" + Program.Ver; l.Add(exit); return l;
     }
     void Load2() {
         Lang.Set("auto");
@@ -548,7 +549,8 @@ class Bar : Form {
     }
     const float Dia = 37;   // 圓的直徑
     static void Mid(Graphics g, string t, string font, float px, Color c, float cx, float top) { using (var f = new Font(font, px, FontStyle.Regular, GraphicsUnit.Pixel)) { float w = g.MeasureString(t, f, 9999, StringFormat.GenericTypographic).Width; Draw.Text(g, t, f, c, cx - w / 2, top); } }
-    static void Arc(Graphics g, float cx, float cy, float s, float from, float sweep, Color c) { float r = (Dia / 2 - 1.5f) * s; if (sweep == 0) return; using (var p = new Pen(c, 2.8f * s)) { p.StartCap = p.EndCap = LineCap.Round; g.DrawArc(p, cx - r, cy - r, 2 * r, 2 * r, from, sweep); } }
+    // 弧度極小時 GDI+ 會誤報「記憶體不足」，因此至少畫 2 度
+    static void Arc(Graphics g, float cx, float cy, float s, float from, float sweep, Color c) { float r = (Dia / 2 - 1.5f) * s; if (Math.Abs(sweep) < 2) { if (sweep == 0) return; sweep = 2 * Math.Sign(sweep); } using (var p = new Pen(c, 2.8f * s)) { p.StartCap = p.EndCap = LineCap.Round; g.DrawArc(p, cx - r, cy - r, 2 * r, 2 * r, from, sweep); } }
     static void Dot(Graphics g, float cx, float cy, float s, string name, float v, Color c, bool ok) {
         bool hot = v >= 90 && name != "GPU"; if (hot) c = Draw.Red; Arc(g, cx, cy, s, 0, 360, Color.FromArgb(60, 255, 255, 255)); if (ok) Arc(g, cx, cy, s, -90, 3.6f * Math.Max(0, Math.Min(100, v)), c);
         Mid(g, ok ? v.ToString("0") : "—", "Segoe UI Semibold", 14 * s, hot ? Draw.Red : Draw.Ink, cx, cy - 13 * s); Mid(g, name, "Segoe UI Semibold", 7.5f * s, c, cx, cy + 3.5f * s);
@@ -934,7 +936,7 @@ class Panel2 : Form {
 
 // 右鍵選單：圖示、滑動開關與分段按鈕；切換設定時保持開啟
 class Flyout : Form {
-    public class Item { public int Icon, Kind, Sel; public string Text, Sub; public bool On; public string[] Opt; public Action Do; public Action<int> Pick; public float H { get { return Kind == 3 ? 13 : Sub != null ? 50 : 40; } } }   // Kind：0 動作、1 開關、2 分段、3 分隔線
+    public class Item { public int Icon, Kind, Sel; public string Text, Sub, Note; public bool On; public string[] Opt; public Action Do; public Action<int> Pick; public float H { get { return Kind == 3 ? 13 : Sub != null ? 50 : 40; } } }   // Kind：0 動作、1 開關、2 分段、3 分隔線
     public static Item Go(int icon, string text, Action f) { return new Item { Icon = icon, Text = text, Do = f }; }
     public static Item Go(int icon, string text, string sub, Action f) { return new Item { Icon = icon, Text = text, Sub = sub, Do = f }; }
     public static Item Switch(int icon, string text, string sub, bool on, Action f) { return new Item { Icon = icon, Text = text, Sub = sub, On = on, Do = f, Kind = 1 }; }
@@ -985,6 +987,7 @@ class Flyout : Form {
             if (i == hover) Box(g, Pad, y + 1, W - 2 * Pad, h - 2, Draw.Small, Color.FromArgb(28, 255, 255, 255));
             var ch = ((char)a.Icon).ToString(); var z = g.MeasureString(ch, ic, 9999, fmt); Draw.Text(g, ch, ic, Draw.Ink, 26 * s - z.Width / 2, mid * s - z.Height / 2);
             float th = g.MeasureString(a.Text, f, 9999, fmt).Height; if (a.Sub == null) Draw.Text(g, a.Text, f, Draw.Ink, 46 * s, mid * s - th / 2); else { Draw.Text(g, a.Text, f, Draw.Ink, 46 * s, (y + 7) * s); Draw.Text(g, a.Sub, f2, Draw.Dim, 46 * s, (y + 27) * s); }
+            if (a.Note != null) { var q = g.MeasureString(a.Note, f2, 9999, fmt); Draw.Text(g, a.Note, f2, Draw.Dim, (W - 14) * s - q.Width, mid * s - q.Height / 2); }
             if (a.Kind == 1) {   // 滑動開關
                 float t = a.On ? 1 : 0; if (i == anim) t = a.On ? animT : 1 - animT; float x = W - 14 - 38, r = 6 + t; Box(g, x, mid - 10, 38, 20, 10, Mix(Color.FromArgb(46, 255, 255, 255), Draw.Blue, t));
                 float cx = x + 10 + 18 * t; using (var b = new SolidBrush(Mix(Color.FromArgb(215, 215, 220), Color.White, t))) g.FillEllipse(b, (cx - r) * s, (mid - r) * s, 2 * r * s, 2 * r * s);
@@ -1001,9 +1004,19 @@ class Flyout : Form {
 }
 
 static class Program {
+    public const string Ver = "2026.12.31.1";   // 日期 + 當天第幾版
     static float RenderScale = 2;
+    // 設定檔：exe 旁已有 settings.ini 就用該資料夾（可攜），否則存到使用者的 AppData
+    public static string DataFile(string name) {
+        var here = AppDomain.CurrentDomain.BaseDirectory; if (File.Exists(Path.Combine(here, "settings.ini"))) return Path.Combine(here, name);
+        var d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TaskbarStats"); try { Directory.CreateDirectory(d); } catch { } return Path.Combine(d, name);
+    }
+    static void Stress() {   // 測試用：各種數值與縮放都畫一遍
+        int n = 0; var st = new Stats(); st.Sample(); foreach (var s in new[] { 1f, 1.25f, 1.5f, 2f, 3f }) for (double v = 0; v < 3e8; v = v * 1.013 + 0.5) { st.Up.Add((float)v); st.Down.Add((float)(3e8 - v)); st.Cpu.Add((float)(v / 3e6)); st.Gpu.Add((float)(v % 1)); Bar.Paint2(st, s, false, 0).Dispose(); n++; } Console.WriteLine(n);
+    }
     [STAThread] static void Main(string[] a) {
         N.SetProcessDpiAwarenessContext(new IntPtr(-4));
+        if (a.Length == 1 && a[0] == "--stress") { Stress(); return; }
         if (a.Length >= 2 && a[0] == "--render") { if (a.Length > 2) RenderScale = float.Parse(a[2]); Lang.Set(a.Length > 3 ? a[3] : "auto");   // 測試用：把每一頁存成圖片
             var st = new Stats(); for (int i = 0; i < 14; i++) { st.Sample(); Thread.Sleep(400); }
             using (var b = new Bitmap((int)(Bar.W * 2), Bar.H * 2)) using (var g = Graphics.FromImage(b)) using (var p = Bar.Paint2(st, 2, false, 0)) { g.Clear(Color.FromArgb(28, 28, 30)); g.DrawImageUnscaled(p, 0, 0); b.Save(Path.Combine(a[1], "bar.png")); }
@@ -1011,6 +1024,8 @@ static class Program {
             return;
         }
         bool created; Lang.Set("auto"); using (var m = new Mutex(true, "TaskbarStats_single", out created)) { if (!created) return;
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException); int errors = 0;   // 個別錯誤只記錄，不跳視窗，下次更新會重畫
+            Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { if (errors++ < 20) try { File.AppendAllText(DataFile("error.log"), DateTime.Now + "\r\n" + e.Exception + "\r\n\r\n"); } catch { } };
             Application.EnableVisualStyles(); Application.Run(new Bar()); }
     }
 }

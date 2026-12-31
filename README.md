@@ -1,30 +1,51 @@
 # TaskbarStats
 
-Windows 11 工具列效能小工具。在工具列顯示網速、CPU、GPU、顯示記憶體與記憶體用量，點擊後向上展開詳細面板。
+[English](#english) | 繁體中文
 
-單一 C# 原始檔，使用 Windows 內建的 .NET Framework 與編譯器，不需安裝其他套件、驅動或管理員權限，也不連線到網路。
+Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、GPU、顯示記憶體與記憶體用量，點擊後向上展開詳細面板。
+
+單一執行檔，不需安裝、驅動程式或管理員權限，也不連線到網路。
+
+## 使用
+
+執行 `TaskbarStats.exe`。左鍵展開面板，右鍵開啟設定，中鍵切換精簡／完整樣式，左右拖曳可調整位置。
+
+程式沒有數位簽章，首次執行時 Windows SmartScreen 或防毒軟體可能提出警告。不放心可自行閱讀原始碼並建置。
 
 ## 功能
 
 - 處理器、顯示卡（NVIDIA）、記憶體、網路、磁碟、UPS、USB 的詳細頁面
-- 釘選：面板可拖曳成獨立視窗，放在任何螢幕並記住位置，可同時釘選多個
+- 面板可釘選成獨立視窗，放在任何螢幕並記住位置，可同時釘選多個
 - 排行中點選程式可結束處理程序（需二次確認，系統必要程序不提供）
 - 警示通知：顯示卡或磁碟過熱、磁碟空間不足、市電中斷、UPS 負載過高或電量偏低
-- 工具列兩種樣式：精簡（數字在圓內，網速上半圈為上傳、下半圈為下載）與完整，按滑鼠中鍵切換
-- 介面語言：繁體中文與英文，預設依系統語言，可在右鍵選單切換
+- 繁體中文與英文介面，預設依系統語言
 - 依各螢幕縮放比例調整大小；工具列空間不足時自動縮短
 
-## 建置與執行
+## 建置
 
-    build.cmd
-    TaskbarStats.exe
+執行 `build.cmd`。使用 Windows 內建的 .NET Framework 編譯器，不需安裝其他工具。
 
-在小工具上按右鍵可設定介面語言、開機自動啟動、警示通知與顯示位置。設定存在同資料夾的 `settings.ini`。
-
-`TaskbarStats.exe --render <資料夾> [縮放] [zh|en]` 會把每一頁輸出成 PNG，供檢查版面使用。
+版號為「年.月.日.當天第幾版」，定義在原始碼的 `Program.Ver`。
 
 ## 限制
 
 - 不顯示 CPU 溫度（需要核心驅動程式）
-- 顯示卡資訊僅支援 NVIDIA
+- 顯示卡資訊僅支援 NVIDIA；AMD 與 Intel 顯示為「—」
 - UPS 需支援標準 USB HID Power Device 介面
+- 僅在一台 Windows 11 電腦上測試過；Windows 10 未測試
+
+設定存於 `%LOCALAPPDATA%\TaskbarStats`。若 exe 旁已有 `settings.ini`，則改用該檔案。移除時先在選單關閉「開機自動啟動」，再刪除 exe 與該資料夾。
+
+## English
+
+A performance widget for the Windows 11 taskbar. Rings show network speed, CPU, GPU, VRAM and RAM usage; click to open a detailed panel.
+
+Single executable. No installer, driver, administrator rights or network connections.
+
+**Use:** run `TaskbarStats.exe`. Left-click opens the panel, right-click opens settings, middle-click switches between compact and full view, and dragging moves the widget. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
+
+**Features:** detail pages for CPU, GPU (NVIDIA), memory, network, drives, UPS and USB; panels that can be pinned on any display; ending a process from the lists; alerts for heat, low disk space and power outages; Traditional Chinese and English.
+
+**Build:** run `build.cmd`. It uses the compiler that ships with Windows.
+
+**Limits:** no CPU temperature; GPU data on NVIDIA only; tested on one Windows 11 PC; Windows 10 is untested. Settings are stored in `%LOCALAPPDATA%\TaskbarStats`.
