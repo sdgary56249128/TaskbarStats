@@ -2,3 +2,4 @@
 *.pdb
 settings.ini
 error.log
+target/

@@ -30,7 +30,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 ## 建置
 
-執行 `build.cmd`。使用 Windows 內建的 .NET Framework 編譯器，不需安裝其他工具。
+以 Rust 撰寫，沒有使用任何第三方套件。安裝 [Rust](https://rustup.rs)（`x86_64-pc-windows-gnu` 工具鏈，不需要 Visual Studio）後執行 `build.cmd`。
 
 版號為「年.月.日.當天第幾版」，定義在原始碼的 `Program.Ver`。
 
@@ -65,7 +65,7 @@ Single executable. No installer, driver or administrator rights. The only networ
 
 **Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; panels that can be pinned on any display; ending a process from the lists; alerts for heat, low disk space and power outages; update notifications; Traditional Chinese and English.
 
-**Build:** run `build.cmd`. It uses the compiler that ships with Windows.
+**Build:** written in Rust with no third-party crates. Install [Rust](https://rustup.rs) (the `x86_64-pc-windows-gnu` toolchain, no Visual Studio needed) and run `build.cmd`.
 
 **Limits:** no CPU temperature; GPU usage, VRAM and temperature come from Windows and should work on any brand but have only been verified on NVIDIA; power, core clock and fan are NVIDIA only; tested on one Windows 11 PC; Windows 10 is untested. Settings are stored in `%LOCALAPPDATA%\TaskbarStats`.
 
