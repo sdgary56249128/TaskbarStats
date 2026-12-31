@@ -361,6 +361,13 @@ class Stats {
     }
 }
 
+// 網速單位：MB/s（位元組）或 Mbps（位元，1 MB/s = 8 Mbps）
+static class NetUnit {
+    public static bool Bits; public static Action Toggle = delegate { };
+    public static string Rate(double v) { if (!Bits) return Stats.Rate((float)v); v = v * 8 / 1000; if (v < 999.5) return v.ToString("0") + " Kbps"; v /= 1000; if (v < 999.5) return v.ToString(v < 9.95 ? "0.0" : "0") + " Mbps"; return (v / 1000).ToString("0.00") + " Gbps"; }
+    // 圓環內的短寫：位元組 1.2M，位元 9.8Mb
+    public static string Short(double v) { v = Bits ? v * 8 / 1000 : v / 1024; string b = Bits ? "b" : ""; if (v < 999.5) return v.ToString("0") + "K" + b; v /= Bits ? 1000 : 1024; if (v < 999.5) return v.ToString(v < 9.95 ? "0.0" : "0") + "M" + b; return (v / (Bits ? 1000 : 1024)).ToString("0.0") + "G" + b; }
+}
 // 介面語言：自動（依系統）、繁體中文、English
 static class Lang {
     public static bool En; public static string Mode = "auto";
@@ -444,7 +451,8 @@ class Bar : Form {
     List<Flyout.Item> MenuItems() {
         var l = new List<Flyout.Item>();
         l.Add(Flyout.Seg(0xE7B3, Lang.L("樣式", "Style"), new[] { Lang.L("精簡", "Compact"), Lang.L("完整", "Full") }, Compact ? 0 : 1, i => { if (Compact != (i == 0)) Style(); }));
-        l.Add(Flyout.Seg(0xE774, Lang.L("語言", "Language"), new[] { Lang.L("自動", "Auto"), "中文", "English" }, Lang.Mode == "zh" ? 1 : Lang.Mode == "en" ? 2 : 0, i => { Lang.Set(i == 1 ? "zh" : i == 2 ? "en" : "auto"); Save(); if (shown) Render(); foreach (var q in pins) q.Invalidate(); }));
+        l.Add(Flyout.Seg(0xEC05, Lang.L("網速單位", "Network unit"), new[] { "MB/s", "Mbps" }, NetUnit.Bits ? 1 : 0, i => { if (NetUnit.Bits != (i == 1)) NetUnit.Toggle(); }));
+        l.Add(Flyout.Seg(0xF2B7, Lang.L("語言", "Language"), new[] { Lang.L("自動", "Auto"), "中文", "English" }, Lang.Mode == "zh" ? 1 : Lang.Mode == "en" ? 2 : 0, i => { Lang.Set(i == 1 ? "zh" : i == 2 ? "en" : "auto"); Save(); if (shown) Render(); foreach (var q in pins) q.Invalidate(); }));
         l.Add(Flyout.Line());
         l.Add(Flyout.Switch(0xE7E8, Lang.L("開機自動啟動", "Start with Windows"), null, IsRun(), ToggleRun));
         l.Add(Flyout.Switch(0xEA8F, Lang.L("警示通知", "Alerts"), Lang.L("過熱、空間不足、停電", "Heat, low space, power outage"), notify, () => { notify = !notify; Save(); }));
@@ -457,11 +465,11 @@ class Bar : Form {
         l.Add(Flyout.Line()); var exit = Flyout.Go(0xE711, Lang.L("結束", "Exit"), Close); exit.Note = "v" + Program.Ver; l.Add(exit); return l;
     }
     void Load2() {
-        Lang.Set("auto");
+        Lang.Set("auto"); NetUnit.Toggle = () => { NetUnit.Bits = !NetUnit.Bits; Save(); if (shown) Render(); if (panel != null) panel.Invalidate(); foreach (var q in pins) q.Invalidate(); };
         try { foreach (var l in File.ReadAllLines(ini)) { var a = l.Split('='); if (a.Length != 2) continue;
-            if (a[0] == "compact") Compact = a[1] == "1"; if (a[0] == "lang") Lang.Set(a[1]); if (a[0] == "notify") notify = a[1] == "1"; if (a[0] == "pin") savedPins.Add(a[1]); if (a[0] == "offset") int.TryParse(a[1], out offset); if (a[0] == "pinned") pinned = a[1] == "1"; if (a[0] == "second") second = a[1] == "1"; } } catch { }
+            if (a[0] == "bits") NetUnit.Bits = a[1] == "1"; if (a[0] == "compact") Compact = a[1] == "1"; if (a[0] == "lang") Lang.Set(a[1]); if (a[0] == "notify") notify = a[1] == "1"; if (a[0] == "pin") savedPins.Add(a[1]); if (a[0] == "offset") int.TryParse(a[1], out offset); if (a[0] == "pinned") pinned = a[1] == "1"; if (a[0] == "second") second = a[1] == "1"; } } catch { }
     }
-    void Save() { try { File.WriteAllLines(ini, new[] { "offset=" + offset, "pinned=" + (pinned ? 1 : 0), "second=" + (second ? 1 : 0), "notify=" + (notify ? 1 : 0), "lang=" + Lang.Mode, "compact=" + (Compact ? 1 : 0) }.Concat(pins.Select(p => { var q = p.Saved; return "pin=" + q.X + "," + q.Y + "," + p.PageName; }))); } catch { } }
+    void Save() { try { File.WriteAllLines(ini, new[] { "offset=" + offset, "pinned=" + (pinned ? 1 : 0), "second=" + (second ? 1 : 0), "notify=" + (notify ? 1 : 0), "lang=" + Lang.Mode, "compact=" + (Compact ? 1 : 0), "bits=" + (NetUnit.Bits ? 1 : 0) }.Concat(pins.Select(p => { var q = p.Saved; return "pin=" + q.X + "," + q.Y + "," + p.PageName; }))); } catch { } }
     void Hook(Panel2 p) {   // 釘選後脫離工具列，成為獨立視窗並記住位置；可同時釘選多個
         p.Changed = q => { if (!pins.Contains(q)) { pins.Add(q); if (panel == q) panel = null; } Save(); };
         p.FormClosed += delegate(object o, FormClosedEventArgs e) { if (panel == p) { panel = null; panelClosed = Environment.TickCount; } if (pins.Remove(p) && e.CloseReason != CloseReason.WindowsShutDown && !quitting) Save(); };
@@ -535,8 +543,8 @@ class Bar : Form {
             // 網速 | CPU | GPU | 顯示記憶體 | RAM
             float x = 8 * s;
             if (level == 0) {
-            Draw.Text(g, "↓", small, Draw.Teal, x, 7 * s); Draw.TextR(g, Stats.Rate(st.Down.Last), small, Draw.Ink, x + 70 * s, 7 * s);
-            Draw.Text(g, "↑", small, Draw.Orange, x, 23 * s); Draw.TextR(g, Stats.Rate(st.Up.Last), small, Draw.Ink, x + 70 * s, 23 * s);
+            Draw.Text(g, "↓", small, Draw.Teal, x, 7 * s); Draw.TextR(g, NetUnit.Rate(st.Down.Last), small, Draw.Ink, x + 70 * s, 7 * s);
+            Draw.Text(g, "↑", small, Draw.Orange, x, 23 * s); Draw.TextR(g, NetUnit.Rate(st.Up.Last), small, Draw.Ink, x + 70 * s, 23 * s);
             x += 86 * s;
             }
             Mod(g, x, s, "CPU", st.Cpu.Last, Draw.Blue, small, big, true); x += 82 * s;
@@ -555,11 +563,10 @@ class Bar : Form {
         bool hot = v >= 90 && name != "GPU"; if (hot) c = Draw.Red; Arc(g, cx, cy, s, 0, 360, Color.FromArgb(60, 255, 255, 255)); if (ok) Arc(g, cx, cy, s, -90, 3.6f * Math.Max(0, Math.Min(100, v)), c);
         Mid(g, ok ? v.ToString("0") : "—", "Segoe UI Semibold", 14 * s, hot ? Draw.Red : Draw.Ink, cx, cy - 13 * s); Mid(g, name, "Segoe UI Semibold", 7.5f * s, c, cx, cy + 3.5f * s);
     }
-    static string Short(float v) { v /= 1024; if (v < 999.5f) return v.ToString("0") + "K"; v /= 1024; return v.ToString(v < 9.95f ? "0.0" : "0") + "M"; }
     static float Log(float v) { return v < 1024 ? 0 : (float)Math.Min(1, Math.Log10(v / 1024) / 5); }   // 對數刻度：1 KB/s 到 100 MB/s
     static void NetDot(Graphics g, float cx, float cy, float s, float up, float down) {   // 上半圈上傳、下半圈下載，皆由左至右
         var tr = Color.FromArgb(60, 255, 255, 255); Arc(g, cx, cy, s, 189, 162, tr); Arc(g, cx, cy, s, 171, -162, tr); Arc(g, cx, cy, s, 189, 162 * Log(up), Draw.Orange); Arc(g, cx, cy, s, 171, -162 * Log(down), Draw.Teal);
-        Mid(g, Short(up), "Segoe UI Semibold", 10 * s, Draw.Orange, cx, cy - 13.5f * s); Mid(g, Short(down), "Segoe UI Semibold", 10 * s, Draw.Teal, cx, cy - 0.5f * s);
+        float px = NetUnit.Bits ? 8.5f : 10, up0 = NetUnit.Bits ? 12.5f : 13.5f; Mid(g, NetUnit.Short(up), "Segoe UI Semibold", px * s, Draw.Orange, cx, cy - up0 * s); Mid(g, NetUnit.Short(down), "Segoe UI Semibold", px * s, Draw.Teal, cx, cy - 0.5f * s);
     }
     void Style() { Compact = !Compact; Save(); Follow(); if (shown) Render(); }
     static void Mod(Graphics g, float x, float s, string name, float v, Color c, Font small, Font big, bool ok) {
@@ -589,6 +596,7 @@ class Bar : Form {
         if (e.Button == MouseButtons.Middle) { Style(); return; }
         if (!pressed) return; pressed = false; Capture = false;
         if (dragging) { Save(); return; }
+        if (level == 0 && e.X < (Compact ? 45 : 90) * s) { NetUnit.Toggle(); return; }   // 點網速：切換單位
         if (panel != null) { panel.Shut(); return; }
         if (Environment.TickCount - panelClosed < 300) return;
         N.RECT r; N.GetWindowRect(Handle, out r); var scr = Screen.FromRectangle(Rectangle.FromLTRB(r.L, r.T, r.R, r.B)).Bounds;
@@ -710,7 +718,7 @@ class Panel2 : Form {
         int y0 = Top, d = Travel(); Run(190, t => MoveTo(y0 + (int)Math.Round(d * t * t * t))); Close();
     }
     void Act(string h) {
-        if (h == "pin") Pin(!Pinned); else if (h.StartsWith("end:")) { ask = h.Substring(4); askAt = DateTime.Now; askN = Sys.Count(ask); hover = null; Invalidate(); }
+        if (h == "unit") NetUnit.Toggle(); else if (h == "pin") Pin(!Pinned); else if (h.StartsWith("end:")) { ask = h.Substring(4); askAt = DateTime.Now; askN = Sys.Count(ask); hover = null; Invalidate(); }
         else if (h == "end0") { ask = null; Invalidate(); }
         else if (h == "end!") { var n = ask; ask = null; int bad = 0, ok = 0; if (n != null && Sys.CanEnd(n)) foreach (var p in Process.GetProcessesByName(n)) { try { p.Kill(); ok++; } catch (InvalidOperationException) { } catch { bad++; } p.Dispose(); }
             note = bad == 0 ? Lang.L("已結束 ", "Ended ") + n : ok == 0 ? Lang.L("無法結束 ", "Could not end ") + n + Lang.L("（權限不足）", " (access denied)") : Lang.L("已結束 ", "Ended ") + n + Lang.L(" 的 ", ": ") + ok + Lang.L(" 個，", " ended, ") + bad + Lang.L(" 個權限不足", " denied"); noteAt = DateTime.Now; wake.Set(); Invalidate(); }
@@ -849,7 +857,7 @@ class Panel2 : Form {
             if (st.HasGpu) { Tile("gpu", x2, tw, 0xE7F4, Lang.L("顯示卡", "GPU"), st.Gpu.Last, st.Temp + "°C", "VRAM " + st.VramUsed.ToString("0.0") + " / " + st.VramTotal.ToString("0") + " GB", st.Gpu, Draw.Green); y += 120; }
             float rx = st.HasGpu ? x1 : x2; Tile("ram", rx, tw, 0xEEA0, Lang.L("記憶體", "Memory"), st.Ram.Last, "", st.RamUsed.ToString("0.0") + " / " + st.RamTotal.ToString("0.0") + " GB", st.Ram, Draw.Purple); if (!st.HasGpu) y += 120;
             float nx = st.HasGpu ? x2 : x1, nw = st.HasGpu ? tw : CW; TileBack("net", nx, nw, st.Down, Peak(102400, st.Down, st.Up), Draw.Teal, st.Up, Draw.Orange); Chip(0xE774, Draw.Teal, nx + 12, y + 11); T(Lang.L("網路", "Network"), 12, false, Draw.Dim, nx + 41, y + 14);
-            Icon(0xE74B, 11, Draw.Teal, nx + 19, y + 50); T(Stats.Rate(st.Down.Last), 13, true, Draw.Ink, nx + 32, y + 41); Icon(0xE74A, 11, Draw.Orange, nx + 19, y + 71); T(Stats.Rate(st.Up.Last), 13, true, Draw.Ink, nx + 32, y + 62); y = y1 + 240;
+            Icon(0xE74B, 11, Draw.Teal, nx + 19, y + 50); T(NetUnit.Rate(st.Down.Last), 13, true, Draw.Ink, nx + 32, y + 41); Icon(0xE74A, 11, Draw.Orange, nx + 19, y + 71); T(NetUnit.Rate(st.Up.Last), 13, true, Draw.Ink, nx + 32, y + 62); y = y1 + 240;
             var ds = st.Disks; CardBox(34 + ds.Count * 21 + 6, "disk"); T(Lang.L("磁碟", "Drives"), 12, false, Draw.Dim, P + 14, y + 10); TR(Lang.L("讀取 ", "Read ") + Stats.Rate(ds.Sum(a => a.RBps)) + Lang.L("    寫入 ", "    Write ") + Stats.Rate(ds.Sum(a => a.WBps)), 11, false, Draw.Dim, P + CW - 28, y + 11);
             float q = y + 34; foreach (var k in Order(ds)) {
                 T(Name(k), 12, true, Draw.Ink, P + 14, q); double u = k.Total > 0 ? 100 * k.Used / k.Total : 0; Meter(P + 44, q + 5.5f, 120, 6, u, Draw.Teal); TR(u.ToString("0") + "%", 11, false, Hot(u, Draw.Dim), P + 202, q + 1);
@@ -907,8 +915,9 @@ class Panel2 : Form {
         }
         void Net() {
             Head(Lang.L("網路", "Network"), st.NicName == "" ? Lang.L("未連線", "Not connected") : st.NicName, true); float gh = (H - P - 44 - 132) / 2 - 74;   // 兩張圖平分剩餘高度
-            Big("↓ " + Stats.Rate(st.Down.Last), Draw.Teal, Lang.L("下載", "Download"), st.Down, Peak(102400, st.Down), null, Draw.Teal, gh); Big("↑ " + Stats.Rate(st.Up.Last), Draw.Orange, Lang.L("上傳", "Upload"), st.Up, Peak(102400, st.Up), null, Draw.Orange, gh);
-            Facts(Lang.L("累計下載", "Downloaded"), GB(st.DownSum), Lang.L("累計上傳", "Uploaded"), GB(st.UpSum), Lang.L("連線速度", "Link speed"), st.NicSpeed, Lang.L("區域 IP 位址", "Local IP"), st.NicIp, Lang.L("下載峰值（3 分鐘）", "Peak download (3 min)"), Stats.Rate(st.Down.V.DefaultIfEmpty(0).Max()), Lang.L("上傳峰值（3 分鐘）", "Peak upload (3 min)"), Stats.Rate(st.Up.V.DefaultIfEmpty(0).Max()));
+            if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(new RectangleF(P, y, CW, 2 * gh + 140), "unit"));   // 點圖表切換單位
+            Big("↓ " + NetUnit.Rate(st.Down.Last), Draw.Teal, Lang.L("下載・點擊切換單位", "Download · click to switch unit"), st.Down, Peak(102400, st.Down), null, Draw.Teal, gh); Big("↑ " + NetUnit.Rate(st.Up.Last), Draw.Orange, Lang.L("上傳", "Upload"), st.Up, Peak(102400, st.Up), null, Draw.Orange, gh);
+            Facts(Lang.L("累計下載", "Downloaded"), GB(st.DownSum), Lang.L("累計上傳", "Uploaded"), GB(st.UpSum), Lang.L("連線速度", "Link speed"), st.NicSpeed, Lang.L("區域 IP 位址", "Local IP"), st.NicIp, Lang.L("下載峰值（3 分鐘）", "Peak download (3 min)"), NetUnit.Rate(st.Down.V.DefaultIfEmpty(0).Max()), Lang.L("上傳峰值（3 分鐘）", "Peak upload (3 min)"), NetUnit.Rate(st.Up.V.DefaultIfEmpty(0).Max()));
         }
         void UpsPage() {
             var u = st.Ups; Head("UPS", u.Model, true); if (!u.Ok) { CardBox(48, null); T(Lang.L("未偵測到 UPS", "No UPS detected"), 12, false, Draw.Dim, P + 14, y + 15); return; }
@@ -1004,7 +1013,7 @@ class Flyout : Form {
 }
 
 static class Program {
-    public const string Ver = "2026.12.31.1";   // 日期 + 當天第幾版
+    public const string Ver = "2026.12.31.2";   // 日期 + 當天第幾版
     static float RenderScale = 2;
     // 設定檔：exe 旁已有 settings.ini 就用該資料夾（可攜），否則存到使用者的 AppData
     public static string DataFile(string name) {

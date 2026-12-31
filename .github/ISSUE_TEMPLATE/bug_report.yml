@@ -1,0 +1,37 @@
+name: 回報問題 / Bug report
+description: 顯示錯誤、數值不對或程式異常 / Wrong display, wrong values or a crash
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生什麼事 / What happened
+      description: 可附截圖，請先遮住 IP 等個人資訊 / Screenshots welcome; hide your IP address and other personal details first
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 程式版本 / App version
+      description: 右鍵選單最下方 / Shown at the bottom of the right-click menu
+      placeholder: 2026.12.31.2
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本 / Windows version
+      placeholder: Windows 11 25H2
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: 顯示卡與螢幕縮放 / GPU and display scaling
+      placeholder: RTX 5060 Ti, 200%
+  - type: textarea
+    id: log
+    attributes:
+      label: error.log（若有 / if any）
+      description: "%LOCALAPPDATA%\\TaskbarStats"
+      render: text
