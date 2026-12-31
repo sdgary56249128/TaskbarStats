@@ -366,21 +366,7 @@ static class Lang {
     public static void Set(string m) { Mode = m == "zh" || m == "en" ? m : "auto"; En = Mode == "en" || (Mode == "auto" && !System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase)); }
     public static string L(string zh, string en) { return En ? en : zh; }
 }
-// 深色圓角選單
-class MenuLook : ToolStripProfessionalRenderer {
-    class C : ProfessionalColorTable { public override Color ToolStripDropDownBackground { get { return Bg; } } public override Color ImageMarginGradientBegin { get { return Bg; } } public override Color ImageMarginGradientMiddle { get { return Bg; } } public override Color ImageMarginGradientEnd { get { return Bg; } } public override Color MenuBorder { get { return Bg; } } }
-    static readonly Color Bg = Color.FromArgb(38, 38, 42); public MenuLook() : base(new C()) { RoundedEdges = false; }
-    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) { if (!e.Item.Selected || !e.Item.Enabled) return; float k = e.ToolStrip.DeviceDpi / 96f; e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; using (var p = Draw.Round(new RectangleF(4 * k, k, e.Item.Width - 8 * k, e.Item.Height - 2 * k), 2 * Draw.Small * k)) using (var b = new SolidBrush(Color.FromArgb(64, 64, 70))) e.Graphics.FillPath(b, p); }
-    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) { e.TextColor = Draw.Ink; base.OnRenderItemText(e); }
-    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = Draw.Dim; base.OnRenderArrow(e); }
-    protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) { }
-    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) { int y = e.Item.Height / 2; using (var p = new Pen(Color.FromArgb(66, 66, 72))) e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y); }
-    protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e) { var r = e.ImageRectangle; e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; using (var p = new Pen(Draw.Blue, Math.Max(1.6f, r.Width / 9f))) { p.StartCap = p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round; e.Graphics.DrawLines(p, new[] { new PointF(r.X + r.Width * .2f, r.Y + r.Height * .52f), new PointF(r.X + r.Width * .42f, r.Y + r.Height * .74f), new PointF(r.X + r.Width * .82f, r.Y + r.Height * .28f) }); } }
-    public static void Apply(ToolStripDropDown m) { m.Renderer = new MenuLook(); m.BackColor = Bg; m.ForeColor = Draw.Ink; m.Font = Draw.Menu(); int v = 2; try { N.DwmSetWindowAttribute(m.Handle, 33, ref v, 4); } catch { } }
-}
-
 static class Draw {
-    public static Font Menu() { return new Font(Lang.En ? "Segoe UI" : "Microsoft JhengHei UI", 9.5f); }
     static string iconFont;   // Windows 11 為 Fluent，Windows 10 為 MDL2
     public static string IconFont { get { if (iconFont == null) using (var f = new Font("Segoe Fluent Icons", 10)) iconFont = f.Name == "Segoe Fluent Icons" ? f.Name : "Segoe MDL2 Assets"; return iconFont; } }
     // 圓角統一依 Windows 11 規範：視窗與卡片 8、按鈕與列 4；進度條為全圓角
@@ -426,7 +412,7 @@ class Bar : Form {
     public static bool Compact = true; static int[] Ws { get { return Compact ? Slim : Wide; } }   // 精簡：數字在圓內
     int level; volatile int iconsRight; int probing; long probed;
     readonly Stats st = new Stats(); readonly System.Windows.Forms.Timer sample = new System.Windows.Forms.Timer(), follow = new System.Windows.Forms.Timer();
-    readonly ContextMenuStrip menu = new ContextMenuStrip(); Panel2 panel; long panelClosed; readonly List<Panel2> pins = new List<Panel2>(); readonly List<string> savedPins = new List<string>();
+    Flyout menu; long menuClosed; Panel2 panel; long panelClosed; readonly List<Panel2> pins = new List<Panel2>(); readonly List<string> savedPins = new List<string>();
     float s = 1; bool solid, shown, pinned, second; int offset; Point down; int downOff; bool dragging, pressed;
     readonly string ini = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "settings.ini");
     N.HOOK hook; IntPtr hookId, trayWnd;   // 工具列一移動就收到通知，不必一直輪詢
@@ -454,17 +440,20 @@ class Bar : Form {
         follow.Interval = 1000; follow.Tick += delegate { Follow(); }; follow.Start();
         hook = delegate(IntPtr k, uint e, IntPtr h, int o, int c, uint t, uint ms) { if (h == trayWnd && o == 0) Follow(); };
     }
-    void BuildMenu() {   // 每次開啟時重建，語言與勾選狀態隨時正確
-        menu.Items.Clear(); MenuLook.Apply(menu); Action<ToolStripItemCollection, string, bool, Action> add = (c, n, on, f) => c.Add(new ToolStripMenuItem(n, null, delegate { f(); }) { Checked = on }); var m = menu.Items;
-        add(m, Lang.L("開啟工作管理員", "Open Task Manager"), false, () => { try { Process.Start("taskmgr.exe"); } catch { } }); m.Add(new ToolStripSeparator());
-        add(m, Lang.L("警示通知（過熱、空間不足、停電）", "Alerts (heat, low space, power outage)"), notify, () => { notify = !notify; Save(); });
-        add(m, Lang.L("傳送測試通知", "Send test notification"), false, () => Tell(Lang.L("測試通知", "Test notification"), Lang.L("警示通知運作正常。", "Alerts are working."))); m.Add(new ToolStripSeparator());
-        add(m, Lang.L("精簡顯示（中鍵切換）", "Compact view (middle-click)"), Compact, Style);
-        add(m, Lang.L("顯示在副螢幕", "Show on second display"), second, () => { second = !second; offset = 0; Save(); });
-        add(m, Lang.L("工具列隱藏時仍顯示（OLED 螢幕不建議）", "Keep visible when taskbar hides (not advised on OLED)"), pinned, () => { pinned = !pinned; Save(); });
-        add(m, Lang.L("重設位置", "Reset position"), false, () => { offset = 0; Save(); }); add(m, Lang.L("開機自動啟動", "Start with Windows"), IsRun(), () => ToggleRun());
-        var lang = new ToolStripMenuItem(Lang.En ? "Language" : "Language / 語言"); MenuLook.Apply(lang.DropDown); foreach (var v in new[] { "auto", "zh", "en" }) { var k = v; add(lang.DropDownItems, v == "zh" ? "繁體中文" : v == "en" ? "English" : Lang.L("自動（依系統）", "Automatic (system)"), Lang.Mode == v, () => { Lang.Set(k); Save(); if (shown) Render(); foreach (var q in pins) q.Invalidate(); }); } m.Add(lang);
-        m.Add(new ToolStripSeparator()); add(m, Lang.L("結束", "Exit"), false, Close);
+    List<Flyout.Item> MenuItems() {
+        var l = new List<Flyout.Item>();
+        l.Add(Flyout.Seg(0xE7B3, Lang.L("樣式", "Style"), new[] { Lang.L("精簡", "Compact"), Lang.L("完整", "Full") }, Compact ? 0 : 1, i => { if (Compact != (i == 0)) Style(); }));
+        l.Add(Flyout.Seg(0xE774, Lang.L("語言", "Language"), new[] { Lang.L("自動", "Auto"), "中文", "English" }, Lang.Mode == "zh" ? 1 : Lang.Mode == "en" ? 2 : 0, i => { Lang.Set(i == 1 ? "zh" : i == 2 ? "en" : "auto"); Save(); if (shown) Render(); foreach (var q in pins) q.Invalidate(); }));
+        l.Add(Flyout.Line());
+        l.Add(Flyout.Switch(0xE7E8, Lang.L("開機自動啟動", "Start with Windows"), null, IsRun(), ToggleRun));
+        l.Add(Flyout.Switch(0xEA8F, Lang.L("警示通知", "Alerts"), Lang.L("過熱、空間不足、停電", "Heat, low space, power outage"), notify, () => { notify = !notify; Save(); }));
+        l.Add(Flyout.Switch(0xE7F4, Lang.L("顯示在副螢幕", "Show on second display"), null, second, () => { second = !second; offset = 0; Save(); Follow(); }));
+        l.Add(Flyout.Switch(0xE718, Lang.L("工具列隱藏時仍顯示", "Stay when taskbar hides"), Lang.L("OLED 螢幕不建議", "Not advised on OLED"), pinned, () => { pinned = !pinned; Save(); Follow(); }));
+        l.Add(Flyout.Line());
+        l.Add(Flyout.Go(0xE9D9, Lang.L("工作管理員", "Task Manager"), () => { try { Process.Start("taskmgr.exe"); } catch { } }));
+        l.Add(Flyout.Go(0xE72C, Lang.L("重設位置", "Reset position"), () => { offset = 0; Save(); Follow(); }));
+        l.Add(Flyout.Go(0xE724, Lang.L("傳送測試通知", "Send test notification"), () => Tell(Lang.L("測試通知", "Test notification"), Lang.L("警示通知運作正常。", "Alerts are working."))));
+        l.Add(Flyout.Line()); l.Add(Flyout.Go(0xE711, Lang.L("結束", "Exit"), Close)); return l;
     }
     void Load2() {
         Lang.Set("auto");
@@ -521,7 +510,7 @@ class Bar : Form {
         int y = (hidden ? scr.Bottom - barH : r.T) + (barH - h) / 2;
         if (solid != hidden) { solid = hidden; redraw = true; }   // 不在工具列上時加深色底
         if (!shown || redraw) Render();
-        N.SetWindowPos(Handle, new IntPtr(-1), x, y, 0, 0, (uint)(0x1 | 0x10 | (menu.Visible ? 0x4 : 0)));   // 選單開啟時不搶到最上層
+        N.SetWindowPos(Handle, new IntPtr(-1), x, y, 0, 0, (uint)(0x1 | 0x10 | (menu != null ? 0x4 : 0)));   // 選單開啟時不搶到最上層
         Vis(true);
     }
     static bool FullScreen(Rectangle scr) {
@@ -591,7 +580,10 @@ class Bar : Form {
         if (!dragging && Math.Abs(d) > 8 * s) dragging = true; if (dragging) { offset = downOff + d; Follow(); }
     }
     protected override void OnMouseUp(MouseEventArgs e) {
-        if (e.Button == MouseButtons.Right) { BuildMenu(); N.SetForegroundWindow(menu.Handle); N.RECT mr; N.GetWindowRect(Handle, out mr); menu.Show(new Point(Cursor.Position.X, mr.T - (int)(8 * s)), ToolStripDropDownDirection.AboveRight); return; }
+        if (e.Button == MouseButtons.Right) {
+            if (menu != null) { menu.Close(); return; } if (Environment.TickCount - menuClosed < 300) return;
+            N.RECT mr; N.GetWindowRect(Handle, out mr); menu = new Flyout(MenuItems, s); menu.FormClosed += delegate { menu = null; menuClosed = Environment.TickCount; }; menu.Pop(Cursor.Position.X, mr.T - (int)(10 * s), true); return;
+        }
         if (e.Button == MouseButtons.Middle) { Style(); return; }
         if (!pressed) return; pressed = false; Capture = false;
         if (dragging) { Save(); return; }
@@ -670,13 +662,15 @@ class Panel2 : Form {
     public Panel2(Stats st, float s, bool pinned, string page) {
         this.st = st; this.s = s; this.page = page; Pinned = pinned; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None; SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true); BackColor = Color.Black; KeyPreview = true; Text = "TaskbarStatsPanel"; Fix();
-        int v = 2; try { N.DwmSetWindowAttribute(Handle, 33, ref v, 4); int bc = 0x5A5450; N.DwmSetWindowAttribute(Handle, 34, ref bc, 4); } catch { }
-        try {   // 毛玻璃：由系統（DWM）模糊背景，這裡只給深色色調
-            var a = new N.ACCENT { State = 4, Flags = 2, Color = 0xA81E1816 }; int n = Marshal.SizeOf(a); var m = Marshal.AllocHGlobal(n); Marshal.StructureToPtr(a, m, false);
-            var w = new N.WCA { Attr = 19, Data = m, Size = n }; glass = N.SetWindowCompositionAttribute(Handle, ref w) != 0; Marshal.FreeHGlobal(m);
-        } catch { }
+        glass = Glass(this);
         display.Tick += delegate { display.Stop(); Settle(); };
         var th = new Thread(Loop); th.IsBackground = true; th.Start();
+    }
+    // 圓角、細框與毛玻璃：由系統（DWM）模糊背景，這裡只給深色色調
+    public static bool Glass(Form f) {
+        int v = 2; try { N.DwmSetWindowAttribute(f.Handle, 33, ref v, 4); int bc = 0x5A5450; N.DwmSetWindowAttribute(f.Handle, 34, ref bc, 4); } catch { }
+        try { var a = new N.ACCENT { State = 4, Flags = 2, Color = 0xA81E1816 }; int n = Marshal.SizeOf(a); var m = Marshal.AllocHGlobal(n); Marshal.StructureToPtr(a, m, false);
+            var w = new N.WCA { Attr = 19, Data = m, Size = n }; bool ok = N.SetWindowCompositionAttribute(f.Handle, ref w) != 0; Marshal.FreeHGlobal(m); return ok; } catch { return false; }
     }
     protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 0x80; return c; } }
     protected override bool ShowWithoutActivation { get { return Pinned; } }
@@ -684,7 +678,7 @@ class Panel2 : Form {
     public void Tick() { if (busy || closing || asleep) return; if (ask != null && (DateTime.Now - askAt).TotalSeconds > 10) ask = null; if (note != null && (DateTime.Now - noteAt).TotalSeconds > 4) note = null; Fix(); Invalidate(); }
 
     // ---- 轉場：畫面先畫成圖，動畫時只移動視窗或合成，不重畫文字 ----
-    class Layer : IDisposable {
+    public class Layer : IDisposable {
         public IntPtr Dc, Bmp, Old; public int W, H;
         public Layer(int w, int h, Action<Graphics> paint) {
             W = w; H = h; using (var b = new Bitmap(w, h, PixelFormat.Format32bppPArgb)) { if (paint != null) using (var g = Graphics.FromImage(b)) paint(g); Bmp = b.GetHbitmap(Color.FromArgb(0)); }
@@ -697,7 +691,7 @@ class Panel2 : Form {
     static void Put(IntPtr dc, Layer l, int x, float a) {
         if (l == null || a <= 0) return; var b = new N.BLEND { Alpha = (byte)(255 * Math.Min(1, a)), Format = 1 }; N.AlphaBlend(dc, x, 0, l.W, l.H, l.Dc, 0, 0, l.W, l.H, b);
     }
-    static void Run(int ms, Action<float> f) { var sw = Stopwatch.StartNew(); float t; do { N.DwmFlush(); t = Math.Min(1, sw.ElapsedMilliseconds / (float)ms); f(t); } while (t < 1); }
+    public static void Run(int ms, Action<float> f) { var sw = Stopwatch.StartNew(); float t; do { N.DwmFlush(); t = Math.Min(1, sw.ElapsedMilliseconds / (float)ms); f(t); } while (t < 1); }
     int Travel() {   // 從工具列後方滑出；下方若還有另一個螢幕，只滑一小段
         var c = Screen.FromRectangle(new Rectangle(Left, Bottom0 - Height, Width, Height)).Bounds; var below = new Point(Left + Width / 2, c.Bottom + 20);
         return Screen.AllScreens.Any(x => x.Bounds.Contains(below)) ? (int)(24 * s) : c.Bottom - (Bottom0 - Height);
@@ -742,9 +736,9 @@ class Panel2 : Form {
     Point Clamp(Point p, Rectangle a) { return new Point(Math.Max(a.Left, Math.Min(a.Right - Width, p.X)), Math.Max(a.Top, Math.Min(a.Bottom - Height, p.Y))); }
     void SendTo(Screen sc) { Pin(true); Saved = new Point(sc.WorkingArea.Right - 40 - Width, sc.WorkingArea.Top + 40); Settle(); Saved = Location; if (Changed != null) Changed(this); }
     void ShowMenu() {
-        var m = new ContextMenuStrip(); MenuLook.Apply(m); m.Items.Add(Pinned ? Lang.L("取消釘選並關閉", "Unpin and close") : Lang.L("釘選", "Pin"), null, delegate { Pin(!Pinned); }); int i = 0;
-        foreach (var sc in Screen.AllScreens) { var to = sc; i++; m.Items.Add(Lang.L("釘選至螢幕 ", "Pin to display ") + i + Lang.L("（", " (") + sc.Bounds.Width + " × " + sc.Bounds.Height + (sc.Primary ? Lang.L("，主螢幕", ", main") : "") + Lang.L("）", ")"), null, delegate { SendTo(to); }); }
-        inMenu = true; m.Closed += delegate { inMenu = false; if (!Pinned) Activate(); }; m.Show(Cursor.Position);
+        var l = new List<Flyout.Item> { Flyout.Go(Pinned ? 0xE77A : 0xE718, Pinned ? Lang.L("取消釘選並關閉", "Unpin and close") : Lang.L("釘選", "Pin"), () => Pin(!Pinned)), Flyout.Line() }; int i = 0;
+        foreach (var sc in Screen.AllScreens) { var to = sc; i++; l.Add(Flyout.Go(0xE7F4, Lang.L("釘選至螢幕 ", "Pin to display ") + i, sc.Bounds.Width + " × " + sc.Bounds.Height + (sc.Primary ? Lang.L("，主螢幕", ", main") : ""), () => SendTo(to))); }
+        inMenu = true; var m = new Flyout(() => l, s); m.FormClosed += delegate { inMenu = false; if (!Pinned && !closing && !IsDisposed) Activate(); }; m.Pop(Cursor.Position.X, Cursor.Position.Y, false);
     }
     bool inMenu;
     protected override void WndProc(ref Message m) {
@@ -936,6 +930,74 @@ class Panel2 : Form {
             }
         }
     }
+}
+
+// 右鍵選單：圖示、滑動開關與分段按鈕；切換設定時保持開啟
+class Flyout : Form {
+    public class Item { public int Icon, Kind, Sel; public string Text, Sub; public bool On; public string[] Opt; public Action Do; public Action<int> Pick; public float H { get { return Kind == 3 ? 13 : Sub != null ? 50 : 40; } } }   // Kind：0 動作、1 開關、2 分段、3 分隔線
+    public static Item Go(int icon, string text, Action f) { return new Item { Icon = icon, Text = text, Do = f }; }
+    public static Item Go(int icon, string text, string sub, Action f) { return new Item { Icon = icon, Text = text, Sub = sub, Do = f }; }
+    public static Item Switch(int icon, string text, string sub, bool on, Action f) { return new Item { Icon = icon, Text = text, Sub = sub, On = on, Do = f, Kind = 1 }; }
+    public static Item Seg(int icon, string text, string[] opt, int sel, Action<int> f) { return new Item { Icon = icon, Text = text, Opt = opt, Sel = sel, Pick = f, Kind = 2 }; }
+    public static Item Line() { return new Item { Kind = 3 }; }
+
+    const float W = 316, Pad = 6, SegW = 56; readonly Func<List<Item>> make; List<Item> items; readonly float s; readonly bool glass; int hover = -1, hoverSeg = -1, anim = -1; float animT = 1; bool busy, done;
+    public Flyout(Func<List<Item>> make, float s) {
+        this.make = make; this.s = s; items = make(); FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; KeyPreview = true; Text = "TaskbarStatsMenu";
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true); Size = new Size((int)(W * s), (int)((2 * Pad + items.Sum(a => a.H)) * s)); glass = Panel2.Glass(this);
+    }
+    protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 0x80; return c; } }
+    // above：開在 y 之上並置中；否則從游標位置展開
+    public void Pop(int x, int y, bool above) {
+        var a = Screen.FromPoint(new Point(x, y - 1)).Bounds; int g = (int)(8 * s), left = above ? x - Width / 2 : x, top = above || y + Height > a.Bottom - g ? y - Height : y;
+        left = Math.Max(a.Left + g, Math.Min(a.Right - Width - g, left)); top = Math.Max(a.Top + g, top); int on = 1, off = 0; busy = true;
+        N.DwmSetWindowAttribute(Handle, 13, ref on, 4); Location = new Point(left, top); Show(); N.SetForegroundWindow(Handle); Invalidate(); Update(); N.DwmFlush(); int d = (int)(14 * s); Top = top + d; N.DwmSetWindowAttribute(Handle, 13, ref off, 4);
+        Panel2.Run(170, t => { Top = top + (int)Math.Round(d * Math.Pow(1 - t, 3)); }); busy = false;
+    }
+    void Quit() { if (done) return; done = true; Close(); }
+    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!done) BeginInvoke((Action)Quit); }
+    void Hit(Point p, out int row, out int seg) {
+        row = seg = -1; float x = p.X / s, y = Pad, py = p.Y / s; if (x < Pad || x > W - Pad) return;
+        for (int i = 0; i < items.Count; i++) { if (py >= y && py < y + items[i].H) { if (items[i].Kind == 3) return; row = i; if (items[i].Kind == 2) { float x0 = W - 14 - SegW * items[i].Opt.Length; if (x >= x0 && x < W - 14) seg = (int)((x - x0) / SegW); } return; } y += items[i].H; }
+    }
+    void Do(int i, int seg) {
+        if (i < 0 || busy) return; var a = items[i];
+        if (a.Kind == 0) { Quit(); a.Do(); return; }
+        if (a.Kind == 2) { if (seg < 0 || seg == a.Sel) return; a.Pick(seg); items = make(); Invalidate(); return; }
+        a.Do(); items = make(); anim = i; busy = true; Panel2.Run(130, t => { animT = 1 - (1 - t) * (1 - t); Invalidate(); Update(); }); busy = false; anim = -1; Invalidate();
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { int r, g; Hit(e.Location, out r, out g); if (r == hover && g == hoverSeg) return; hover = r; hoverSeg = g; Cursor = r >= 0 && (items[r].Kind != 2 || g >= 0) ? Cursors.Hand : Cursors.Default; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { hover = hoverSeg = -1; Invalidate(); }
+    protected override void OnMouseUp(MouseEventArgs e) { if (e.Button != MouseButtons.Left) return; int r, g; Hit(e.Location, out r, out g); Do(r, g); }
+    protected override bool ProcessCmdKey(ref Message m, Keys k) {
+        if (k == Keys.Escape) { Quit(); return true; }
+        if (k == Keys.Down || k == Keys.Up) { int d = k == Keys.Down ? 1 : -1, n = items.Count; if (hover < 0 && d < 0) hover = 0; do hover = (hover + d + n) % n; while (items[hover].Kind == 3); hoverSeg = -1; Invalidate(); return true; }
+        if (hover >= 0 && items[hover].Kind == 2 && (k == Keys.Left || k == Keys.Right)) { int q = items[hover].Sel + (k == Keys.Right ? 1 : -1); if (q >= 0 && q < items[hover].Opt.Length) Do(hover, q); return true; }
+        if (hover >= 0 && (k == Keys.Enter || k == Keys.Space)) { Do(hover, -1); return true; } return base.ProcessCmdKey(ref m, k);
+    }
+    void Box(Graphics g, float x, float y, float w, float h, float r, Color c) { using (var p = Draw.Round(new RectangleF(x * s, y * s, w * s, h * s), Math.Min(2 * r, Math.Min(w, h)) * s)) using (var b = new SolidBrush(c)) g.FillPath(b, p); }
+    static Color Mix(Color a, Color b, float t) { return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
+    void Paint3(Graphics g) {
+        g.Clear(glass ? Color.FromArgb(0, 0, 0, 0) : Color.FromArgb(32, 32, 36)); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; float y = Pad; var fmt = StringFormat.GenericTypographic;
+        using (var f = Draw.F(13 * s, false)) using (var f2 = Draw.F(10.5f * s, false)) using (var f3 = Draw.F(11.5f * s, false)) using (var ic = new Font(Draw.IconFont, 15 * s, FontStyle.Regular, GraphicsUnit.Pixel))
+        for (int i = 0; i < items.Count; i++) {
+            var a = items[i]; float h = a.H, mid = y + h / 2; if (a.Kind == 3) { using (var p = new Pen(Color.FromArgb(34, 255, 255, 255), 1)) g.DrawLine(p, 14 * s, mid * s, (W - 14) * s, mid * s); y += h; continue; }
+            if (i == hover) Box(g, Pad, y + 1, W - 2 * Pad, h - 2, Draw.Small, Color.FromArgb(28, 255, 255, 255));
+            var ch = ((char)a.Icon).ToString(); var z = g.MeasureString(ch, ic, 9999, fmt); Draw.Text(g, ch, ic, Draw.Ink, 26 * s - z.Width / 2, mid * s - z.Height / 2);
+            float th = g.MeasureString(a.Text, f, 9999, fmt).Height; if (a.Sub == null) Draw.Text(g, a.Text, f, Draw.Ink, 46 * s, mid * s - th / 2); else { Draw.Text(g, a.Text, f, Draw.Ink, 46 * s, (y + 7) * s); Draw.Text(g, a.Sub, f2, Draw.Dim, 46 * s, (y + 27) * s); }
+            if (a.Kind == 1) {   // 滑動開關
+                float t = a.On ? 1 : 0; if (i == anim) t = a.On ? animT : 1 - animT; float x = W - 14 - 38, r = 6 + t; Box(g, x, mid - 10, 38, 20, 10, Mix(Color.FromArgb(46, 255, 255, 255), Draw.Blue, t));
+                float cx = x + 10 + 18 * t; using (var b = new SolidBrush(Mix(Color.FromArgb(215, 215, 220), Color.White, t))) g.FillEllipse(b, (cx - r) * s, (mid - r) * s, 2 * r * s, 2 * r * s);
+            }
+            if (a.Kind == 2) {   // 分段按鈕
+                float x = W - 14 - SegW * a.Opt.Length; Box(g, x - 2, mid - 14, SegW * a.Opt.Length + 4, 28, Draw.Small + 2, Color.FromArgb(26, 255, 255, 255));
+                for (int k = 0; k < a.Opt.Length; k++) { if (k == a.Sel) Box(g, x, mid - 12, SegW, 24, Draw.Small, Draw.Blue); else if (i == hover && k == hoverSeg) Box(g, x, mid - 12, SegW, 24, Draw.Small, Color.FromArgb(30, 255, 255, 255));
+                    var q = g.MeasureString(a.Opt[k], f3, 9999, fmt); Draw.Text(g, a.Opt[k], f3, k == a.Sel ? Color.White : Draw.Dim, (x + SegW / 2) * s - q.Width / 2, mid * s - q.Height / 2); x += SegW; }
+            }
+            y += h;
+        }
+    }
+    protected override void OnPaint(PaintEventArgs e) { using (var l = new Panel2.Layer(Width, Height, Paint3)) { var w = e.Graphics.GetHdc(); N.BitBlt(w, 0, 0, Width, Height, l.Dc, 0, 0, 0xCC0020); e.Graphics.ReleaseHdc(w); } }
 }
 
 static class Program {
