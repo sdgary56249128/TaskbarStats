@@ -73,7 +73,7 @@ impl Smi {
 }
 impl Drop for Smi { fn drop(&mut self) { if let Some(p) = &mut self.p { let _ = p.kill(); let _ = p.wait(); } } }
 
-#[derive(Clone, Default)] pub struct Proc { pub name: String, pub cpu: f64, pub mem: f64, pub vram: f64 }
+#[derive(Clone, Default)] pub struct Proc { pub name: String, pub pid: u32, pub cpu: f64, pub mem: f64, pub vram: f64 }
 #[derive(Clone, Default)] pub struct Data { pub cpu: Vec<Proc>, pub mem: Vec<Proc>, pub vram: Vec<Proc>, pub cores: Vec<f32>, pub user: f64, pub kernel: f64, pub mhz: f64, pub watt: f64, pub clock: f64, pub mem_clock: f64, pub fan: Option<f64>, pub perf: Perf, pub usb: Vec<UsbDev> }
 #[derive(Clone, Copy, PartialEq, Debug)] #[repr(u8)] pub enum Page { Home, Cpu, Gpu, Ram, Net, Disk, Ups, Usb }
 pub const PAGES: [(Page, &str); 8] = [(Page::Home, ""), (Page::Cpu, "cpu"), (Page::Gpu, "gpu"), (Page::Ram, "ram"), (Page::Net, "net"), (Page::Disk, "disk"), (Page::Ups, "ups"), (Page::Usb, "usb")];
@@ -92,7 +92,7 @@ impl Collector {
             let q = self.vram.get_or_insert_with(|| Pdh::new(r"\GPU Process Memory(*)\Dedicated Usage")); let mut m = HashMap::new(); for (k, v) in q.read() { if let Some(id) = k.split('_').nth(1).and_then(|x| x.parse().ok()) { *m.entry(id).or_insert(0.0) += v; } } vr = Some(m); }
         if page == Page::Gpu { self.nv.get_or_insert_with(Smi::new).read(&mut d); } else { self.nv = None; }
         let mut by: HashMap<String, Proc> = HashMap::new(); if full || vr.is_some() { let cur = procs(); let n = cpus() as f64;
-            for (id, p) in &cur { let x = by.entry(p.name.clone()).or_insert_with(|| Proc { name: p.name.clone(), ..Default::default() }); x.mem += p.ws as f64; if let Some(o) = self.prev.as_ref().and_then(|m| m.get(id)).filter(|o| o.name == p.name) { x.cpu += (p.cpu - o.cpu).max(0) as f64 / 1e5 / dt / n; } if let Some(v) = vr.as_ref().and_then(|m| m.get(id)) { x.vram += v; } }
+            for (id, p) in &cur { let x = by.entry(p.name.clone()).or_insert_with(|| Proc { name: p.name.clone(), pid: *id, ..Default::default() }); x.mem += p.ws as f64; if let Some(o) = self.prev.as_ref().and_then(|m| m.get(id)).filter(|o| o.name == p.name) { x.cpu += (p.cpu - o.cpu).max(0) as f64 / 1e5 / dt / n; } if let Some(v) = vr.as_ref().and_then(|m| m.get(id)) { x.vram += v; } }
             if full { self.prev = Some(cur); self.at = Instant::now(); } }
         if vr.is_some() { d.vram = top(&by, |p| p.vram, vmax); } else if let Some(l) = &last { d.vram = l.vram.clone(); }
         unsafe { GetPerformanceInfo(&mut d.perf, std::mem::size_of::<Perf>() as u32); }

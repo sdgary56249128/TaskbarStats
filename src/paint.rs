@@ -4,6 +4,7 @@ pub const W: f32 = 368.0; const P: f32 = 12.0; const CW: f32 = W - 2.0 * P;   //
 pub const BG: u32 = 0xFF18181B; const OVER: u32 = al(40, WHITE); const TRACK: u32 = al(38, WHITE);
 #[derive(Clone, PartialEq, Debug)] pub enum Hit { Go(Page), Back, Unit, Pin, End(String), No, Yes }
 pub struct Painter<'a> { pub g: &'a G, pub s: f32, pub st: &'a Stats, pub d: &'a Data, pub hits: Vec<(RF, Hit)>, pub hover: Option<&'a Hit>, pub pinned: bool, pub ask: Option<&'a str>, pub askn: usize, pub note: Option<&'a str>, pub h: f32, pub y: f32 }
+pub fn icon_px(s: f32) -> i32 { (16.0 * s).round() as i32 }
 pub fn home_h(st: &Stats) -> f32 { 44.0 + 240.0 + 40.0 + 21.0 * st.disks.len() as f32 + 8.0 + 60.0 + 140.0 + P }   // 每一頁高度相同，視窗不必改變大小
 fn gb(b: f64) -> String { if b >= 1e12 { format!("{:.2} TB", b / 1099511627776.0) } else if b >= 107374182400.0 { format!("{:.0} GB", b / 1073741824.0) } else if b >= 1048576000.0 { format!("{:.1} GB", b / 1073741824.0) } else { format!("{:.0} MB", b / 1048576.0) } }
 fn hot(v: f64, c: u32) -> u32 { if v >= 90.0 { RED } else { c } }
@@ -62,13 +63,14 @@ impl Painter<'_> {
         self.list(tr("CPU 使用率排行", "Top CPU"), &d.cpu, 5, |a| format!("{:.1}%", a.cpu), |a| a.cpu, 100.0, BLUE);
     }
     fn btn(&mut self, t: &str, x: f32, y: f32, k: Hit, c: u32) { self.bx(x, y, 42.0, 18.0, SMALL, al(if self.over(&k) { 255 } else { 190 }, c)); self.t(t, 11.0, false, WHITE, x + (42.0 - self.wd(t, 11.0, false)) / 2.0, y + 1.5); self.hit(x, y, 42.0, 18.0, k); }
+    fn app(&self, name: &str, x: f32, y: f32) { let s = self.s; match crate::icons::get(name, icon_px(s)) { Some(Some(i)) => self.g.image(&i, (x * s).round() as i32, (y * s).round() as i32), Some(None) => self.icon(0xECAA, 13.0, FAINT, x + 8.0, y + 8.0), None => {} } }   // 程式圖標；沒有圖標的顯示通用圖示
     fn list(&mut self, title: &str, ps: &[Proc], rows: usize, txt: fn(&Proc) -> String, val: fn(&Proc) -> f64, max: f64, c: u32) {   // 排行填滿剩餘高度
         let card = self.h - P - self.y; let rows = if rows == 0 { ((card - 40.0) / 20.0).max(1.0) as usize } else { rows }; self.card(card, None); self.t(self.note.unwrap_or(title), 12.0, false, if self.note.is_some() { ORANGE } else { DIM }, P + 14.0, self.y + 10.0); let mut q = self.y + 33.0; if ps.is_empty() { self.t(tr("讀取中…", "Loading…"), 12.0, false, DIM, P + 14.0, q); }
         let max = if max <= 0.0 { ps.first().map_or(1.0, val) } else { max };
         for x in ps.iter().take(rows) { let (rx, ry, rw) = (P + 8.0, q - 2.0, CW - 16.0);
             if self.ask == Some(&x.name) { self.bx(rx, ry, rw, 20.0, SMALL, al(110, RED)); self.t(&format!("{}{}{}{}", self.cut(&format!("{}{}{}", tr("結束「", "End "), x.name, tr("」？", "?")), 12.0, 130.0), tr("（", " ("), self.askn, tr(" 個）", ")")), 12.0, false, WHITE, P + 14.0, q); let bx = P + CW - 100.0; self.btn(tr("結束", "End"), bx, q - 1.0, Hit::Yes, RED); self.btn(tr("取消", "Cancel"), bx + 46.0, q - 1.0, Hit::No, 0xFF6E6E76); q += 20.0; continue; }   // 二次確認
             if can_end(&x.name) { let k = Hit::End(x.name.clone()); if self.over(&k) { self.bx(rx, ry, rw, 20.0, SMALL, OVER); } self.hit(rx, ry, rw, 20.0, k); }
-            let bw = ((CW - 16.0) as f64 * (val(x) / max).min(1.0)) as f32; if bw >= 8.0 { self.bx(P + 8.0, q - 1.0, bw, 18.0, SMALL, al(75, c)); } self.t(&self.cut(&x.name, 12.0, 220.0), 12.0, false, INK, P + 14.0, q); self.r(&txt(x), 12.0, false, INK, P + CW - 14.0, q); q += 20.0; }
+            let bw = ((CW - 16.0) as f64 * (val(x) / max).min(1.0)) as f32; if bw >= 8.0 { self.bx(P + 8.0, q - 1.0, bw, 18.0, SMALL, al(75, c)); } self.app(&x.name, P + 14.0, q); self.t(&self.cut(&x.name, 12.0, 196.0), 12.0, false, INK, P + 37.0, q); self.r(&txt(x), 12.0, false, INK, P + CW - 14.0, q); q += 20.0; }
         self.y += card;
     }
     fn big(&mut self, val: &str, c: u32, right: &str, h: &Hist, max: f32, gh: f32, ago: Option<&str>) { self.card(gh + 66.0, None); let (x, w, y) = (P + 14.0, CW - 28.0, self.y); self.num(val, 28.0, c, P + 13.0, y + 5.0); self.r(right, 11.0, false, DIM, P + CW - 14.0, y + 20.0); self.base(x, y + 46.0, w, gh); self.line(x, y + 46.0, w, gh, h, max, c, true, true);

@@ -9,7 +9,7 @@ type P = usize;
     fn GdipGraphicsClear(g: P, c: u32) -> i32; fn GdipSetSmoothingMode(g: P, m: i32) -> i32; fn GdipSetTextRenderingHint(g: P, m: i32) -> i32; fn GdipSetPixelOffsetMode(g: P, m: i32) -> i32; fn GdipSaveGraphics(g: P, s: *mut u32) -> i32; fn GdipRestoreGraphics(g: P, s: u32) -> i32; fn GdipSetClipPath(g: P, p: P, m: i32) -> i32;
     fn GdipCreateSolidFill(c: u32, b: *mut P) -> i32; fn GdipDeleteBrush(b: P) -> i32; fn GdipCreateLineBrush(a: *const PF, b: *const PF, c: u32, d: u32, w: i32, o: *mut P) -> i32; fn GdipCreateLineBrushFromRectWithAngle(r: *const RF, a: u32, b: u32, an: f32, sc: i32, w: i32, o: *mut P) -> i32; fn GdipSetLinePresetBlend(b: P, c: *const u32, p: *const f32, n: i32) -> i32;
     fn GdipCreatePen1(c: u32, w: f32, u: i32, p: *mut P) -> i32; fn GdipDeletePen(p: P) -> i32; fn GdipSetPenStartCap(p: P, c: i32) -> i32; fn GdipSetPenEndCap(p: P, c: i32) -> i32; fn GdipSetPenLineJoin(p: P, c: i32) -> i32;
-    fn GdipDrawArc(g: P, p: P, x: f32, y: f32, w: f32, h: f32, a: f32, s: f32) -> i32; fn GdipFillEllipse(g: P, b: P, x: f32, y: f32, w: f32, h: f32) -> i32; fn GdipDrawLine(g: P, p: P, a: f32, b: f32, c: f32, d: f32) -> i32; fn GdipFillPath(g: P, b: P, p: P) -> i32; fn GdipDrawPath(g: P, pen: P, p: P) -> i32;
+    fn GdipDrawImageRectI(g: P, i: P, x: i32, y: i32, w: i32, h: i32) -> i32; fn GdipDrawArc(g: P, p: P, x: f32, y: f32, w: f32, h: f32, a: f32, s: f32) -> i32; fn GdipFillEllipse(g: P, b: P, x: f32, y: f32, w: f32, h: f32) -> i32; fn GdipDrawLine(g: P, p: P, a: f32, b: f32, c: f32, d: f32) -> i32; fn GdipFillPath(g: P, b: P, p: P) -> i32; fn GdipDrawPath(g: P, pen: P, p: P) -> i32;
     fn GdipCreatePath(m: i32, p: *mut P) -> i32; fn GdipDeletePath(p: P) -> i32; fn GdipClonePath(p: P, o: *mut P) -> i32; fn GdipAddPathArc(p: P, x: f32, y: f32, w: f32, h: f32, a: f32, s: f32) -> i32; fn GdipAddPathBezier(p: P, a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> i32; fn GdipAddPathLine(p: P, a: f32, b: f32, c: f32, d: f32) -> i32; fn GdipClosePathFigure(p: P) -> i32; fn GdipAddPathPolygon(p: P, a: *const PF, n: i32) -> i32;
     fn GdipCreateFontFamilyFromName(n: *const u16, c: P, f: *mut P) -> i32; fn GdipGetGenericFontFamilySansSerif(f: *mut P) -> i32; fn GdipCreateFont(f: P, em: f32, st: i32, u: i32, o: *mut P) -> i32; fn GdipStringFormatGetGenericTypographic(f: *mut P) -> i32;
     fn GdipDrawString(g: P, s: *const u16, n: i32, f: P, r: *const RF, sf: P, b: P) -> i32; fn GdipMeasureString(g: P, s: *const u16, n: i32, f: P, r: *const RF, sf: P, o: *mut RF, c: *mut i32, l: *mut i32) -> i32; fn GdipSaveImageToFile(i: P, f: *const u16, c: *const Guid, e: usize) -> i32;
@@ -51,6 +51,7 @@ impl G {
     pub fn fill(&self, p: &Path, b: &Brush) { unsafe { GdipFillPath(self.g, b.0, p.0); } } pub fn stroke(&self, p: &Path, n: &Pen) { unsafe { GdipDrawPath(self.g, n.0, p.0); } }
     pub fn half(&self, on: bool) { unsafe { GdipSetPixelOffsetMode(self.g, if on { 4 } else { 0 }); } } pub fn soft(&self, on: bool) { unsafe { GdipSetTextRenderingHint(self.g, if on { 4 } else { 3 }); } }
     pub fn line(&self, n: &Pen, a: f32, b: f32, c: f32, d: f32) { unsafe { GdipDrawLine(self.g, n.0, a, b, c, d); } } pub fn dot(&self, c: u32, x: f32, y: f32, r: f32) { let b = Brush::solid(c); unsafe { GdipFillEllipse(self.g, b.0, x - r, y - r, 2.0 * r, 2.0 * r); } }
+    pub fn image(&self, i: &crate::icons::Icon, x: i32, y: i32) { let mut b = 0; unsafe { GdipCreateBitmapFromScan0(i.px, i.px, i.px * 4, 0xE200B, i.bits.as_ptr() as *mut u8, &mut b); GdipDrawImageRectI(self.g, b, x, y, i.px, i.px); GdipDisposeImage(b); } }
     // 弧度極小時 GDI+ 會誤報錯誤，因此至少畫 2 度
     pub fn arc(&self, n: &Pen, cx: f32, cy: f32, r: f32, from: f32, mut sweep: f32) { if sweep == 0.0 { return; } if sweep.abs() < 2.0 { sweep = 2.0 * sweep.signum(); } unsafe { GdipDrawArc(self.g, n.0, cx - r, cy - r, 2.0 * r, 2.0 * r, from, sweep); } }
     pub fn clip<F: FnOnce()>(&self, p: &Path, f: F) { let mut s = 0; unsafe { GdipSaveGraphics(self.g, &mut s); GdipSetClipPath(self.g, p.0, 1); f(); GdipRestoreGraphics(self.g, s); } }
@@ -64,7 +65,9 @@ impl G {
 pub struct Layer { pub dc: H, bmp: H, old: H, pub w: i32, pub h: i32, bits: *mut u8 }
 impl Layer {
     pub fn new(w: i32, h: i32) -> Layer { let (w, h) = (w.max(1), h.max(1)); let i = BmpInfo { cb: 40, w, h: -h, planes: 1, bits: 32, comp: 0, size: 0, x: 0, y: 0, used: 0, imp: 0, pal: 0 }; let mut bits = std::ptr::null_mut(); unsafe { let bmp = CreateDIBSection(0, &i, 0, &mut bits, 0, 0); assert!(bmp != 0, "CreateDIBSection"); let dc = CreateCompatibleDC(0); let old = SelectObject(dc, bmp); Layer { dc, bmp, old, w, h, bits } } }
-    pub fn zero(&self) { unsafe { GdiFlush(); std::ptr::write_bytes(self.bits, 0, (self.w * self.h * 4) as usize); } }
+    pub fn zero(&self) { self.fill(0); }
+    pub fn fill(&self, v: u8) { unsafe { GdiFlush(); std::ptr::write_bytes(self.bits, v, (self.w * self.h * 4) as usize); } }
+    pub fn pixels(&self) -> Vec<u32> { unsafe { GdiFlush(); std::slice::from_raw_parts(self.bits as *const u32, (self.w * self.h) as usize).to_vec() } }
     pub fn put(&self, src: &Layer, x: i32, a: f32) { if a <= 0.0 { return; } let b = Blend { op: 0, flags: 0, alpha: (255.0 * a.min(1.0)) as u8, format: 1 }; unsafe { AlphaBlend(self.dc, x, 0, src.w, src.h, src.dc, 0, 0, src.w, src.h, b); } }
     pub fn show(&self, dc: H) { unsafe { BitBlt(dc, 0, 0, self.w, self.h, self.dc, 0, 0, 0xCC0020); } }
     pub fn to_window(&self, h: H) { unsafe { let d = GetDC(h); self.show(d); ReleaseDC(h, d); } }
