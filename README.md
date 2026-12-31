@@ -10,7 +10,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 **[下載最新版](https://github.com/sdgary56249128/TaskbarStats/releases/latest)**
 
-單一執行檔，不需安裝、驅動程式或管理員權限，也不連線到網路。
+單一執行檔，不需安裝、驅動程式或管理員權限。唯一的網路連線是每天向 GitHub 檢查一次新版本，不傳送電腦資訊，可在選單關閉。
 
 ## 使用
 
@@ -25,6 +25,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 - 排行中點選程式可結束處理程序（需二次確認，系統必要程序不提供）
 - 警示通知：顯示卡或磁碟過熱、磁碟空間不足、市電中斷、UPS 負載過高或電量偏低
 - 繁體中文與英文介面，預設依系統語言
+- 有新版本時通知，點擊開啟下載頁，不會自動下載或安裝
 - 依各螢幕縮放比例調整大小；工具列空間不足時自動縮短
 
 ## 建置
@@ -58,11 +59,11 @@ A performance widget for the Windows 11 taskbar. Rings show network speed, CPU, 
 
 **[Download the latest release](https://github.com/sdgary56249128/TaskbarStats/releases/latest)**
 
-Single executable. No installer, driver, administrator rights or network connections.
+Single executable. No installer, driver or administrator rights. The only network connection is a daily check for a new version on GitHub; it sends no system information and can be turned off in the menu.
 
 **Use:** run `TaskbarStats.exe`. Left-click opens the panel, clicking the network ring switches between MB/s and Mbps, right-click opens settings, middle-click switches between compact and full view, and dragging moves the widget. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
 
-**Features:** detail pages for CPU, GPU (NVIDIA), memory, network, drives, UPS and USB; panels that can be pinned on any display; ending a process from the lists; alerts for heat, low disk space and power outages; Traditional Chinese and English.
+**Features:** detail pages for CPU, GPU (NVIDIA), memory, network, drives, UPS and USB; panels that can be pinned on any display; ending a process from the lists; alerts for heat, low disk space and power outages; update notifications; Traditional Chinese and English.
 
 **Build:** run `build.cmd`. It uses the compiler that ships with Windows.
 

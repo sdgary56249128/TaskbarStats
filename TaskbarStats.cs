@@ -1,4 +1,4 @@
-﻿// TaskbarStats - 工具列效能小工具。只讀取系統資訊，不連網、不需要管理員權限。
+﻿// TaskbarStats - 工具列效能小工具。只讀取系統資訊，除了每天向 GitHub 檢查一次更新（可關閉）之外不連網，不需要管理員權限。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -361,6 +361,22 @@ class Stats {
     }
 }
 
+// 更新檢查：每天一次向 GitHub 詢問最新版號，不傳送任何資料，也不自動下載
+static class Updater {
+    public const string Page = "https://github.com/sdgary56249128/TaskbarStats/releases/latest";
+    public static bool On = true; public static string Found, Told = ""; static int busy;
+    public static void Check(Action done) {
+        if (!On || Interlocked.Exchange(ref busy, 1) == 1) return;
+        ThreadPool.QueueUserWorkItem(delegate {
+            try {
+                System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072;   // TLS 1.2
+                var q = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(Page); q.Method = "HEAD"; q.AllowAutoRedirect = false; q.Timeout = 15000; q.UserAgent = "TaskbarStats";
+                using (var r = q.GetResponse()) { var u = r.Headers["Location"] ?? ""; int i = u.LastIndexOf("/tag/v"); Version v; if (i > 0 && Version.TryParse(u.Substring(i + 6), out v)) { Found = v > new Version(Program.Ver) ? v.ToString() : null; if (Found != null) done(); } }
+            } catch { } finally { Interlocked.Exchange(ref busy, 0); }   // 沒有網路就等下次
+        });
+    }
+    public static void Open() { try { Process.Start(Page); } catch { } }
+}
 // 網速單位：MB/s（位元組）或 Mbps（位元，1 MB/s = 8 Mbps）
 static class NetUnit {
     public static bool Bits; public static Action Toggle = delegate { };
@@ -379,9 +395,9 @@ static class Draw {
     public static string IconFont { get { if (iconFont == null) using (var f = new Font("Segoe Fluent Icons", 10)) iconFont = f.Name == "Segoe Fluent Icons" ? f.Name : "Segoe MDL2 Assets"; return iconFont; } }
     // 圓角統一依 Windows 11 規範：視窗與卡片 8、按鈕與列 4；進度條為全圓角
     public const float Big = 8, Small = 4;
-    public static readonly Color Blue = Color.FromArgb(86, 156, 255), Green = Color.FromArgb(80, 200, 120), Purple = Color.FromArgb(178, 132, 255),
-        Orange = Color.FromArgb(255, 170, 70), Teal = Color.FromArgb(70, 200, 210), Red = Color.FromArgb(255, 95, 90);
-    public static readonly Color Ink = Color.FromArgb(240, 240, 240), Dim = Color.FromArgb(198, 198, 204);
+    public static readonly Color Blue = Color.FromArgb(132, 176, 230), Green = Color.FromArgb(136, 200, 160), Purple = Color.FromArgb(180, 164, 222),
+        Orange = Color.FromArgb(230, 184, 134), Teal = Color.FromArgb(130, 196, 202), Red = Color.FromArgb(238, 128, 122), Accent = Color.FromArgb(84, 132, 192);   // 低飽和色；Accent 為開關與選取底色
+    public static readonly Color Ink = Color.FromArgb(246, 246, 248), Dim = Color.FromArgb(222, 222, 228);
     public static Font F(float px, bool bold) { return Lang.En ? new Font(bold ? "Segoe UI Semibold" : "Segoe UI", px, FontStyle.Regular, GraphicsUnit.Pixel) : new Font("Microsoft JhengHei UI", px, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
     public static GraphicsPath Round(RectangleF r, float d) {
         var p = new GraphicsPath(); p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
@@ -440,6 +456,7 @@ class Bar : Form {
         Location = new Point(-32000, -32000); Text = "TaskbarStats"; Load2();
 
         // 警示：用到時才顯示通知區圖示，10 秒後收起
+        tip.BalloonTipClicked += delegate { if (tipUpdate) Updater.Open(); }; updates.Tick += delegate { updates.Interval = 86400000; CheckUpdate(); }; updates.Start();
         tip.Icon = SystemIcons.Warning; tip.Text = "TaskbarStats"; tipOff.Interval = 10000; tipOff.Tick += delegate { tipOff.Stop(); tip.Visible = false; };
         st.Alert = (k, a, b) => { if (notify) Tell(a, b); };
         st.Sample(); Probe(N.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null));
@@ -449,13 +466,14 @@ class Bar : Form {
         hook = delegate(IntPtr k, uint e, IntPtr h, int o, int c, uint t, uint ms) { if (h == trayWnd && o == 0) Follow(); };
     }
     List<Flyout.Item> MenuItems() {
-        var l = new List<Flyout.Item>();
+        var l = new List<Flyout.Item>(); if (Updater.On && Updater.Found != null) { l.Add(Flyout.Go(0xE896, Lang.L("下載新版本 ", "Download ") + Updater.Found, Updater.Open)); l.Add(Flyout.Line()); }
         l.Add(Flyout.Seg(0xE7B3, Lang.L("樣式", "Style"), new[] { Lang.L("精簡", "Compact"), Lang.L("完整", "Full") }, Compact ? 0 : 1, i => { if (Compact != (i == 0)) Style(); }));
         l.Add(Flyout.Seg(0xEC05, Lang.L("網速單位", "Network unit"), new[] { "MB/s", "Mbps" }, NetUnit.Bits ? 1 : 0, i => { if (NetUnit.Bits != (i == 1)) NetUnit.Toggle(); }));
         l.Add(Flyout.Seg(0xF2B7, Lang.L("語言", "Language"), new[] { Lang.L("自動", "Auto"), "中文", "English" }, Lang.Mode == "zh" ? 1 : Lang.Mode == "en" ? 2 : 0, i => { Lang.Set(i == 1 ? "zh" : i == 2 ? "en" : "auto"); Save(); if (shown) Render(); foreach (var q in pins) q.Invalidate(); }));
         l.Add(Flyout.Line());
         l.Add(Flyout.Switch(0xE7E8, Lang.L("開機自動啟動", "Start with Windows"), null, IsRun(), ToggleRun));
         l.Add(Flyout.Switch(0xEA8F, Lang.L("警示通知", "Alerts"), Lang.L("過熱、空間不足、停電", "Heat, low space, power outage"), notify, () => { notify = !notify; Save(); }));
+        l.Add(Flyout.Switch(0xE895, Lang.L("檢查更新", "Check for updates"), Lang.L("每天一次，連線至 GitHub", "Once a day, via GitHub"), Updater.On, () => { Updater.On = !Updater.On; Save(); CheckUpdate(); }));
         l.Add(Flyout.Switch(0xE7F4, Lang.L("顯示在副螢幕", "Show on second display"), null, second, () => { second = !second; offset = 0; Save(); Follow(); }));
         l.Add(Flyout.Switch(0xE718, Lang.L("工具列隱藏時仍顯示", "Stay when taskbar hides"), Lang.L("OLED 螢幕不建議", "Not advised on OLED"), pinned, () => { pinned = !pinned; Save(); Follow(); }));
         l.Add(Flyout.Line());
@@ -467,15 +485,17 @@ class Bar : Form {
     void Load2() {
         Lang.Set("auto"); NetUnit.Toggle = () => { NetUnit.Bits = !NetUnit.Bits; Save(); if (shown) Render(); if (panel != null) panel.Invalidate(); foreach (var q in pins) q.Invalidate(); };
         try { foreach (var l in File.ReadAllLines(ini)) { var a = l.Split('='); if (a.Length != 2) continue;
-            if (a[0] == "bits") NetUnit.Bits = a[1] == "1"; if (a[0] == "compact") Compact = a[1] == "1"; if (a[0] == "lang") Lang.Set(a[1]); if (a[0] == "notify") notify = a[1] == "1"; if (a[0] == "pin") savedPins.Add(a[1]); if (a[0] == "offset") int.TryParse(a[1], out offset); if (a[0] == "pinned") pinned = a[1] == "1"; if (a[0] == "second") second = a[1] == "1"; } } catch { }
+            if (a[0] == "update") Updater.On = a[1] == "1"; if (a[0] == "told") Updater.Told = a[1]; if (a[0] == "bits") NetUnit.Bits = a[1] == "1"; if (a[0] == "compact") Compact = a[1] == "1"; if (a[0] == "lang") Lang.Set(a[1]); if (a[0] == "notify") notify = a[1] == "1"; if (a[0] == "pin") savedPins.Add(a[1]); if (a[0] == "offset") int.TryParse(a[1], out offset); if (a[0] == "pinned") pinned = a[1] == "1"; if (a[0] == "second") second = a[1] == "1"; } } catch { }
     }
-    void Save() { try { File.WriteAllLines(ini, new[] { "offset=" + offset, "pinned=" + (pinned ? 1 : 0), "second=" + (second ? 1 : 0), "notify=" + (notify ? 1 : 0), "lang=" + Lang.Mode, "compact=" + (Compact ? 1 : 0), "bits=" + (NetUnit.Bits ? 1 : 0) }.Concat(pins.Select(p => { var q = p.Saved; return "pin=" + q.X + "," + q.Y + "," + p.PageName; }))); } catch { } }
+    void Save() { try { File.WriteAllLines(ini, new[] { "offset=" + offset, "pinned=" + (pinned ? 1 : 0), "second=" + (second ? 1 : 0), "notify=" + (notify ? 1 : 0), "lang=" + Lang.Mode, "compact=" + (Compact ? 1 : 0), "bits=" + (NetUnit.Bits ? 1 : 0), "update=" + (Updater.On ? 1 : 0), "told=" + Updater.Told }.Concat(pins.Select(p => { var q = p.Saved; return "pin=" + q.X + "," + q.Y + "," + p.PageName; }))); } catch { } }
     void Hook(Panel2 p) {   // 釘選後脫離工具列，成為獨立視窗並記住位置；可同時釘選多個
         p.Changed = q => { if (!pins.Contains(q)) { pins.Add(q); if (panel == q) panel = null; } Save(); };
         p.FormClosed += delegate(object o, FormClosedEventArgs e) { if (panel == p) { panel = null; panelClosed = Environment.TickCount; } if (pins.Remove(p) && e.CloseReason != CloseReason.WindowsShutDown && !quitting) Save(); };
     }
     readonly NotifyIcon tip = new NotifyIcon(); readonly System.Windows.Forms.Timer tipOff = new System.Windows.Forms.Timer(); bool notify = true;
-    void Tell(string a, string b) { tipOff.Stop(); tip.Visible = true; tip.ShowBalloonTip(8000, a, b, ToolTipIcon.Warning); tipOff.Start(); }
+    void Tell(string a, string b, bool update = false) { tipOff.Stop(); tipUpdate = update; tip.Icon = update ? SystemIcons.Information : SystemIcons.Warning; tip.Visible = true; tip.ShowBalloonTip(8000, a, b, update ? ToolTipIcon.Info : ToolTipIcon.Warning); tipOff.Start(); }
+    bool tipUpdate; readonly System.Windows.Forms.Timer updates = new System.Windows.Forms.Timer { Interval = 60000 };   // 啟動 1 分鐘後檢查，之後每天一次
+    void CheckUpdate() { Updater.Check(() => { try { BeginInvoke((Action)delegate { if (Updater.Told == Updater.Found) return; Updater.Told = Updater.Found; Save(); Tell(Lang.L("TaskbarStats 有新版本", "TaskbarStats update available"), Updater.Found + Lang.L("，點此開啟下載頁。", ". Click to open the download page."), true); }); } catch { } }); }
     protected override void WndProc(ref Message m) { base.WndProc(ref m); if (m.Msg == 0x219) st.Rescan(); }   // 裝置插拔
     bool quitting; protected override void OnFormClosing(FormClosingEventArgs e) { quitting = true; tip.Visible = false; base.OnFormClosing(e); }
     void RestorePins() {
@@ -564,9 +584,9 @@ class Bar : Form {
         Mid(g, ok ? v.ToString("0") : "—", "Segoe UI Semibold", 14 * s, hot ? Draw.Red : Draw.Ink, cx, cy - 13 * s); Mid(g, name, "Segoe UI Semibold", 7.5f * s, c, cx, cy + 3.5f * s);
     }
     static float Log(float v) { return v < 1024 ? 0 : (float)Math.Min(1, Math.Log10(v / 1024) / 5); }   // 對數刻度：1 KB/s 到 100 MB/s
-    static void NetDot(Graphics g, float cx, float cy, float s, float up, float down) {   // 上半圈上傳、下半圈下載，皆由左至右
-        var tr = Color.FromArgb(60, 255, 255, 255); Arc(g, cx, cy, s, 189, 162, tr); Arc(g, cx, cy, s, 171, -162, tr); Arc(g, cx, cy, s, 189, 162 * Log(up), Draw.Orange); Arc(g, cx, cy, s, 171, -162 * Log(down), Draw.Teal);
-        float px = NetUnit.Bits ? 8.5f : 10, up0 = NetUnit.Bits ? 12.5f : 13.5f; Mid(g, NetUnit.Short(up), "Segoe UI Semibold", px * s, Draw.Orange, cx, cy - up0 * s); Mid(g, NetUnit.Short(down), "Segoe UI Semibold", px * s, Draw.Teal, cx, cy - 0.5f * s);
+    static void NetDot(Graphics g, float cx, float cy, float s, float up, float down) {   // 上半圈下載、下半圈上傳，皆由左至右
+        var tr = Color.FromArgb(60, 255, 255, 255); Arc(g, cx, cy, s, 189, 162, tr); Arc(g, cx, cy, s, 171, -162, tr); Arc(g, cx, cy, s, 189, 162 * Log(down), Draw.Teal); Arc(g, cx, cy, s, 171, -162 * Log(up), Draw.Orange);
+        float px = NetUnit.Bits ? 8.5f : 10, up0 = NetUnit.Bits ? 12.5f : 13.5f; Mid(g, NetUnit.Short(down), "Segoe UI Semibold", px * s, Draw.Teal, cx, cy - up0 * s); Mid(g, NetUnit.Short(up), "Segoe UI Semibold", px * s, Draw.Orange, cx, cy - 0.5f * s);
     }
     void Style() { Compact = !Compact; Save(); Follow(); if (shown) Render(); }
     static void Mod(Graphics g, float x, float s, string name, float v, Color c, Font small, Font big, bool ok) {
@@ -676,10 +696,16 @@ class Panel2 : Form {
         display.Tick += delegate { display.Stop(); Settle(); };
         var th = new Thread(Loop); th.IsBackground = true; th.Start();
     }
+    // 玻璃反光：由左上往右下淡出的柔光
+    public static void Sheen(Graphics g, int w, int h) {
+        using (var b = new LinearGradientBrush(new PointF(0, 0), new PointF(w * 0.9f, w * 1.1f), Color.FromArgb(40, 255, 255, 255), Color.FromArgb(0, 255, 255, 255))) { b.WrapMode = WrapMode.TileFlipXY;
+            var c = new ColorBlend(4); c.Colors = new[] { Color.FromArgb(40, 255, 255, 255), Color.FromArgb(16, 255, 255, 255), Color.FromArgb(3, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) }; c.Positions = new[] { 0f, 0.35f, 0.75f, 1f }; b.InterpolationColors = c;
+            using (var p = new GraphicsPath()) { p.AddPolygon(new[] { new PointF(0, 0), new PointF(w * 2.244f, 0), new PointF(0, w * 1.836f) }); g.FillPath(b, p); } }
+    }
     // 圓角、細框與毛玻璃：由系統（DWM）模糊背景，這裡只給深色色調
     public static bool Glass(Form f) {
-        int v = 2; try { N.DwmSetWindowAttribute(f.Handle, 33, ref v, 4); int bc = 0x5A5450; N.DwmSetWindowAttribute(f.Handle, 34, ref bc, 4); } catch { }
-        try { var a = new N.ACCENT { State = 4, Flags = 2, Color = 0xA81E1816 }; int n = Marshal.SizeOf(a); var m = Marshal.AllocHGlobal(n); Marshal.StructureToPtr(a, m, false);
+        int v = 2; try { N.DwmSetWindowAttribute(f.Handle, 33, ref v, 4); int bc = 0x8C8680; N.DwmSetWindowAttribute(f.Handle, 34, ref bc, 4); } catch { }
+        try { var a = new N.ACCENT { State = 4, Flags = 2, Color = 0x482A2420 }; int n = Marshal.SizeOf(a); var m = Marshal.AllocHGlobal(n); Marshal.StructureToPtr(a, m, false);
             var w = new N.WCA { Attr = 19, Data = m, Size = n }; bool ok = N.SetWindowCompositionAttribute(f.Handle, ref w) != 0; Marshal.FreeHGlobal(m); return ok; } catch { return false; }
     }
     protected override CreateParams CreateParams { get { var c = base.CreateParams; c.ExStyle |= 0x80; return c; } }
@@ -696,7 +722,7 @@ class Panel2 : Form {
         }
         public void Dispose() { N.SelectObject(Dc, Old); N.DeleteObject(Bmp); N.DeleteDC(Dc); }
     }
-    Layer Snap(List<KeyValuePair<RectangleF, string>> h) { return new Layer(Width, Height, g => { g.Clear(glass ? Color.FromArgb(0, 0, 0, 0) : Bg); new Painter(g, s, st, data, h, hover, Pinned) { ask = ask, askN = askN, note = note }.Page(page); }); }
+    Layer Snap(List<KeyValuePair<RectangleF, string>> h) { return new Layer(Width, Height, g => { g.Clear(glass ? Color.FromArgb(0, 0, 0, 0) : Bg); if (glass) Sheen(g, Width, Height); new Painter(g, s, st, data, h, hover, Pinned) { ask = ask, askN = askN, note = note }.Page(page); }); }
     string ask, note; int askN; DateTime askAt, noteAt;   // 結束處理程序：先確認；確認期間凍結排行，避免點錯
     static void Put(IntPtr dc, Layer l, int x, float a) {
         if (l == null || a <= 0) return; var b = new N.BLEND { Alpha = (byte)(255 * Math.Min(1, a)), Format = 1 }; N.AlphaBlend(dc, x, 0, l.W, l.H, l.Dc, 0, 0, l.W, l.H, b);
@@ -807,7 +833,7 @@ class Panel2 : Form {
         void Pane(float h, bool ov, float px, float pw) {   // 卡片：均勻填色，四邊等寬的細線（對齊像素，不會有粗有細）
             float w = Math.Max(1, (float)Math.Round(0.75f * s)), a = (float)Math.Round(px * s), b0 = (float)Math.Round(y * s);
             var r = new RectangleF(a + w / 2, b0 + w / 2, (float)Math.Round((px + pw) * s) - a - w, (float)Math.Round((y + h) * s) - b0 - w); g.PixelOffsetMode = PixelOffsetMode.Half;
-            using (var p = Draw.Round(r, 2 * Draw.Big * s)) { using (var b = new SolidBrush(Color.FromArgb(ov ? 38 : 20, 255, 255, 255))) g.FillPath(b, p); using (var pen = new Pen(Color.FromArgb(ov ? 70 : 34, 255, 255, 255), w)) g.DrawPath(pen, p); }
+            using (var p = Draw.Round(r, 2 * Draw.Big * s)) { using (var b = new LinearGradientBrush(new RectangleF(r.X, r.Y - 1, r.Width, r.Height + 2), Color.FromArgb(ov ? 52 : 28, 255, 255, 255), Color.FromArgb(ov ? 24 : 7, 255, 255, 255), 90f)) g.FillPath(b, p); using (var pen = new Pen(Color.FromArgb(ov ? 104 : 62, 255, 255, 255), w)) g.DrawPath(pen, p); }
             g.PixelOffsetMode = PixelOffsetMode.Default;
         }
         void Meter(float x, float yy, float w, float h, double v, Color c) { Box(x, yy, w, h, h / 2, Track); v = Math.Max(0, Math.Min(100, v)); if (v <= 0) return; if (v >= 90) c = Draw.Red; float mw = Math.Max(h, (float)(w * v / 100)); using (var p = Draw.Round(new RectangleF(x * s, yy * s, mw * s, h * s), h * s)) using (var b = new LinearGradientBrush(new RectangleF(x * s - 1, yy * s, w * s + 2, h * s), Color.FromArgb(c.R * 3 / 4, c.G * 3 / 4, c.B * 3 / 4), c, 0f)) g.FillPath(b, p); }
@@ -989,7 +1015,7 @@ class Flyout : Form {
     void Box(Graphics g, float x, float y, float w, float h, float r, Color c) { using (var p = Draw.Round(new RectangleF(x * s, y * s, w * s, h * s), Math.Min(2 * r, Math.Min(w, h)) * s)) using (var b = new SolidBrush(c)) g.FillPath(b, p); }
     static Color Mix(Color a, Color b, float t) { return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
     void Paint3(Graphics g) {
-        g.Clear(glass ? Color.FromArgb(0, 0, 0, 0) : Color.FromArgb(32, 32, 36)); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; float y = Pad; var fmt = StringFormat.GenericTypographic;
+        g.Clear(glass ? Color.FromArgb(0, 0, 0, 0) : Color.FromArgb(32, 32, 36)); if (glass) Panel2.Sheen(g, Width, Height); g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; float y = Pad; var fmt = StringFormat.GenericTypographic;
         using (var f = Draw.F(13 * s, false)) using (var f2 = Draw.F(10.5f * s, false)) using (var f3 = Draw.F(11.5f * s, false)) using (var ic = new Font(Draw.IconFont, 15 * s, FontStyle.Regular, GraphicsUnit.Pixel))
         for (int i = 0; i < items.Count; i++) {
             var a = items[i]; float h = a.H, mid = y + h / 2; if (a.Kind == 3) { using (var p = new Pen(Color.FromArgb(34, 255, 255, 255), 1)) g.DrawLine(p, 14 * s, mid * s, (W - 14) * s, mid * s); y += h; continue; }
@@ -998,12 +1024,12 @@ class Flyout : Form {
             float th = g.MeasureString(a.Text, f, 9999, fmt).Height; if (a.Sub == null) Draw.Text(g, a.Text, f, Draw.Ink, 46 * s, mid * s - th / 2); else { Draw.Text(g, a.Text, f, Draw.Ink, 46 * s, (y + 7) * s); Draw.Text(g, a.Sub, f2, Draw.Dim, 46 * s, (y + 27) * s); }
             if (a.Note != null) { var q = g.MeasureString(a.Note, f2, 9999, fmt); Draw.Text(g, a.Note, f2, Draw.Dim, (W - 14) * s - q.Width, mid * s - q.Height / 2); }
             if (a.Kind == 1) {   // 滑動開關
-                float t = a.On ? 1 : 0; if (i == anim) t = a.On ? animT : 1 - animT; float x = W - 14 - 38, r = 6 + t; Box(g, x, mid - 10, 38, 20, 10, Mix(Color.FromArgb(46, 255, 255, 255), Draw.Blue, t));
+                float t = a.On ? 1 : 0; if (i == anim) t = a.On ? animT : 1 - animT; float x = W - 14 - 38, r = 6 + t; Box(g, x, mid - 10, 38, 20, 10, Mix(Color.FromArgb(46, 255, 255, 255), Draw.Accent, t));
                 float cx = x + 10 + 18 * t; using (var b = new SolidBrush(Mix(Color.FromArgb(215, 215, 220), Color.White, t))) g.FillEllipse(b, (cx - r) * s, (mid - r) * s, 2 * r * s, 2 * r * s);
             }
             if (a.Kind == 2) {   // 分段按鈕
                 float x = W - 14 - SegW * a.Opt.Length; Box(g, x - 2, mid - 14, SegW * a.Opt.Length + 4, 28, Draw.Small + 2, Color.FromArgb(26, 255, 255, 255));
-                for (int k = 0; k < a.Opt.Length; k++) { if (k == a.Sel) Box(g, x, mid - 12, SegW, 24, Draw.Small, Draw.Blue); else if (i == hover && k == hoverSeg) Box(g, x, mid - 12, SegW, 24, Draw.Small, Color.FromArgb(30, 255, 255, 255));
+                for (int k = 0; k < a.Opt.Length; k++) { if (k == a.Sel) Box(g, x, mid - 12, SegW, 24, Draw.Small, Draw.Accent); else if (i == hover && k == hoverSeg) Box(g, x, mid - 12, SegW, 24, Draw.Small, Color.FromArgb(30, 255, 255, 255));
                     var q = g.MeasureString(a.Opt[k], f3, 9999, fmt); Draw.Text(g, a.Opt[k], f3, k == a.Sel ? Color.White : Draw.Dim, (x + SegW / 2) * s - q.Width / 2, mid * s - q.Height / 2); x += SegW; }
             }
             y += h;
@@ -1013,7 +1039,7 @@ class Flyout : Form {
 }
 
 static class Program {
-    public const string Ver = "2026.12.31.2";   // 日期 + 當天第幾版
+    public const string Ver = "2026.12.31.3";   // 日期 + 當天第幾版
     static float RenderScale = 2;
     // 設定檔：exe 旁已有 settings.ini 就用該資料夾（可攜），否則存到使用者的 AppData
     public static string DataFile(string name) {
