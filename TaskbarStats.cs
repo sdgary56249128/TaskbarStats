@@ -1,4 +1,4 @@
-﻿// TaskbarStats - 工具列效能小工具。只讀取系統資訊，除了每天向 GitHub 檢查一次更新（可關閉）之外不連網，不需要管理員權限。
+﻿// TaskbarStats - 工具列效能小工具。只讀取系統資訊，除了啟動時向 GitHub 檢查一次更新（可關閉）之外不連網，不需要管理員權限。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,7 +12,6 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
-using System.Windows.Automation;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -61,19 +60,9 @@ static class N {
     [DllImport("kernel32.dll")] public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
     [DllImport("kernel32.dll")] public static extern bool GlobalMemoryStatusEx([In, Out] MEM m);
 
-    [StructLayout(LayoutKind.Sequential)] public struct UTIL { public uint gpu, mem; }
-    [StructLayout(LayoutKind.Sequential)] public struct GMEM { public ulong total, free, used; }
-    const string NV = "nvml.dll";
-    [DllImport(NV)] public static extern int nvmlInit_v2();
-    [DllImport(NV)] public static extern int nvmlShutdown();
-    [DllImport(NV)] public static extern int nvmlDeviceGetHandleByIndex_v2(uint i, out IntPtr d);
-    [DllImport(NV)] public static extern int nvmlDeviceGetUtilizationRates(IntPtr d, out UTIL u);
-    [DllImport(NV)] public static extern int nvmlDeviceGetMemoryInfo(IntPtr d, out GMEM m);
-    [DllImport(NV)] public static extern int nvmlDeviceGetTemperature(IntPtr d, int s, out uint t);
-    [DllImport(NV)] public static extern int nvmlDeviceGetPowerUsage(IntPtr d, out uint mw);
-    [DllImport(NV)] public static extern int nvmlDeviceGetClockInfo(IntPtr d, int type, out uint mhz);
-    [DllImport(NV)] public static extern int nvmlDeviceGetFanSpeed(IntPtr d, out uint pct);
-    [DllImport(NV)] public static extern int nvmlDeviceGetName(IntPtr d, byte[] b, uint n);
+    [DllImport("kernel32.dll")] public static extern bool SetProcessWorkingSetSize(IntPtr p, IntPtr a, IntPtr b);
+    // 把閒置時用不到的記憶體還給系統
+    public static void Trim() { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); SetProcessWorkingSetSize(new IntPtr(-1), new IntPtr(-1), new IntPtr(-1)); }
 }
 
 class Hist {
@@ -269,18 +258,66 @@ static class Usb {
     }
 }
 
+// 顯示卡：透過 Windows 核心介面（與工作管理員相同來源）讀取，不分廠牌，也不需載入驅動程式庫
+class GpuInfo {
+    [StructLayout(LayoutKind.Sequential)] struct Enum { public int N; public IntPtr P; }
+    [StructLayout(LayoutKind.Sequential)] struct Query { public uint H; public int Type; public IntPtr P; public int N; }
+    [DllImport("gdi32.dll")] static extern int D3DKMTEnumAdapters2(ref Enum e);
+    [DllImport("gdi32.dll")] static extern int D3DKMTQueryAdapterInfo(ref Query q);
+    [DllImport("gdi32.dll")] static extern int D3DKMTQueryStatistics(IntPtr p);
+    [DllImport("gdi32.dll")] static extern int D3DKMTCloseAdapter(ref uint h);
+    const int Size = 0x328; readonly IntPtr buf = Marshal.AllocHGlobal(2080); readonly byte[] zero = new byte[2080]; uint h; int luLow, luHigh; long[] last; long lastAt; uint segs;
+    public string Name = ""; public bool Ok; public double Used, Total, Load; public int Temp; public double Power, MemMhz; long dedicated, shared;
+    bool Info(uint a, int type, int n) { Marshal.Copy(zero, 0, buf, n); var q = new Query { H = a, Type = type, P = buf, N = n }; return D3DKMTQueryAdapterInfo(ref q) == 0; }
+    // 查詢結構：類型、LUID、行程、結果（位移 24）、項目編號（位移 800）
+    bool Stat(int type, uint id) { Marshal.Copy(zero, 0, buf, Size); Marshal.WriteInt32(buf, 0, type); Marshal.WriteInt32(buf, 4, luLow); Marshal.WriteInt32(buf, 8, luHigh); Marshal.WriteInt32(buf, 800, (int)id); return D3DKMTQueryStatistics(buf) == 0; }
+    public void Find() {   // 選專用記憶體最大的顯示卡；沒有獨立顯示卡時使用內建顯示
+        Ok = false; if (h != 0) { D3DKMTCloseAdapter(ref h); h = 0; } var e = new Enum { N = 32, P = Marshal.AllocHGlobal(20 * 32) };
+        try {
+            if (D3DKMTEnumAdapters2(ref e) != 0) return; long best = -1;
+            for (int i = 0; i < e.N; i++) {
+                uint a = (uint)Marshal.ReadInt32(e.P, 20 * i); string nm = Info(a, 8, 2080) ? Marshal.PtrToStringUni(buf) : ""; long d = 0, sh = 0; if (Info(a, 3, 24)) { d = Marshal.ReadInt64(buf); sh = Marshal.ReadInt64(buf, 16); }
+                if (string.IsNullOrEmpty(nm) || nm.StartsWith("Microsoft Basic") || d <= best) { D3DKMTCloseAdapter(ref a); continue; }
+                if (h != 0) D3DKMTCloseAdapter(ref h); h = a; best = d; Name = nm; dedicated = d; shared = sh; luLow = Marshal.ReadInt32(e.P, 20 * i + 4); luHigh = Marshal.ReadInt32(e.P, 20 * i + 8);
+            }
+            if (h == 0 || !Stat(0, 0)) return; segs = (uint)Marshal.ReadInt32(buf, 24); last = new long[Marshal.ReadInt32(buf, 28)]; lastAt = 0; Ok = true; Read();
+        } catch { } finally { Marshal.FreeHGlobal(e.P); }
+    }
+    public void Read() {
+        if (!Ok) return; long now = Stopwatch.GetTimestamp(); double dt = (now - lastAt) * 1e7 / Stopwatch.Frequency, top = 0; int good = 0;
+        for (uint i = 0; i < last.Length; i++) { if (!Stat(5, i)) continue; good++; long v = Marshal.ReadInt64(buf, 24); if (lastAt != 0) top = Math.Max(top, (v - last[i]) * 100 / dt); last[i] = v; }   // 各引擎中最忙的一個
+        lastAt = now; Load = Math.Min(100, top); if (good == 0) { Ok = false; return; }
+        bool own = dedicated >= 512L << 20; long used = 0; for (uint i = 0; i < segs; i++) if (Stat(3, i) && (Marshal.ReadInt32(buf, 24 + 40) == 0) == own) used += Marshal.ReadInt64(buf, 24 + 16);
+        Total = (own ? dedicated : shared) / 1073741824.0; Used = Math.Min(Total, used / 1073741824.0);
+        if (Info(h, 62, 64)) { MemMhz = Marshal.ReadInt64(buf, 8) / 1e6; Power = (uint)Marshal.ReadInt32(buf, 52) / 10.0; Temp = (int)Math.Round((uint)Marshal.ReadInt32(buf, 56) / 10.0); }
+    }
+}
+// 瓦數、核心時脈與風扇由 NVIDIA 驅動程式內附的 nvidia-smi 提供；只在 GPU 頁面開啟時執行，離開就結束，不佔用本程式記憶體
+class Smi : IDisposable {
+    static readonly string Exe = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"); public static readonly bool Has = File.Exists(Exe);
+    Process p; volatile string line;
+    public Smi() {
+        if (!Has) return;
+        try {
+            p = new Process { StartInfo = new ProcessStartInfo(Exe, "-i 0 --query-gpu=power.draw,clocks.gr,fan.speed --format=csv,noheader,nounits -l 2") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true } };
+            p.OutputDataReceived += delegate(object o, DataReceivedEventArgs e) { if (e.Data != null) line = e.Data; }; p.Start(); p.BeginOutputReadLine(); for (int i = 0; i < 40 && line == null; i++) Thread.Sleep(20);
+        } catch { p = null; }
+    }
+    public void Read(Panel2.Data d) {
+        var l = line; if (l == null) return; var a = l.Split(','); double w, c, f; var inv = System.Globalization.CultureInfo.InvariantCulture; var any = System.Globalization.NumberStyles.Any; if (a.Length < 3) return;
+        if (double.TryParse(a[0], any, inv, out w)) d.Watt = w; if (double.TryParse(a[1], any, inv, out c)) d.Clock = (uint)c; if (d.HasFan = double.TryParse(a[2], any, inv, out f)) d.Fan = (uint)f;
+    }
+    public void Dispose() { if (p == null) return; try { p.CancelOutputRead(); if (!p.HasExited) p.Kill(); } catch { } p.Dispose(); p = null; }
+}
+
 class Stats {
     public Hist Cpu = new Hist(), Gpu = new Hist(), Vram = new Hist(), Ram = new Hist(), Down = new Hist(), Up = new Hist();
-    public double RamUsed, RamTotal, VramUsed, VramTotal, Watt; public int Temp; public bool HasGpu;
-    long pi, pk, pu, pr, ps; bool first = true; string nic = ""; readonly Stopwatch sw = Stopwatch.StartNew(); IntPtr dev; int retry;
+    public double RamUsed, RamTotal, VramUsed, VramTotal; public int Temp; public bool HasGpu; public readonly GpuInfo Card = new GpuInfo();
+    long pi, pk, pu, pr, ps; bool first = true; string nic = ""; readonly Stopwatch sw = Stopwatch.StartNew(); int retry;
 
-    void InitGpu() {
-        try { HasGpu = N.nvmlInit_v2() == 0 && N.nvmlDeviceGetHandleByIndex_v2(0, out dev) == 0; } catch { HasGpu = false; }
-        if (HasGpu) { var b = new byte[96]; if (N.nvmlDeviceGetName(dev, b, 96) == 0) GpuName = Encoding.ASCII.GetString(b).Split('\0')[0]; }
-    }
+    void InitGpu() { Card.Find(); HasGpu = Card.Ok; GpuName = Card.Name; }
+    public string TempText { get { return Temp > 0 ? Temp + "°C" : "—"; } }
     public string GpuName = "", NicName = "", NicSpeed = "—", NicIp = "—"; public double DownSum, UpSum; public List<Disk> Disks = new List<Disk>(); int diskTick;
-    public uint Clock(int type) { uint v; return HasGpu && N.nvmlDeviceGetClockInfo(dev, type, out v) == 0 ? v : 0; }
-    public bool Fan(out uint v) { v = 0; return HasGpu && N.nvmlDeviceGetFanSpeed(dev, out v) == 0; }
     void SampleDisks() {
         if (diskTick++ % 30 == 0) {   // 每分鐘看一次有沒有插拔硬碟
             var l = Sys.FindDisks(); var old = Disks;
@@ -298,7 +335,7 @@ class Stats {
     // 同一件事只通知一次，恢復正常後才會再次通知
     void Rule(string key, bool on, bool off, string title, string text) { if (on && raised.Add(key)) { if (Alert != null) Alert(key, title, text); } else if (off) raised.Remove(key); }
     void Check() {
-        hotGpu = HasGpu && Temp >= 85 ? hotGpu + 1 : 0; Rule("gpu", hotGpu >= 5, Temp < 78, Lang.L("顯示卡溫度過高", "GPU temperature high"), Lang.L("目前 ", "Currently ") + Temp + Lang.L("°C，已持續 10 秒以上。", "°C for more than 10 seconds."));
+        hotGpu = HasGpu && Temp >= 85 ? hotGpu + 1 : 0; Rule("gpu", hotGpu >= 5, Temp < 78, Lang.L("GPU 溫度過高", "GPU temperature high"), Lang.L("目前 ", "Currently ") + Temp + Lang.L("°C，已持續 10 秒以上。", "°C for more than 10 seconds."));
         if (++tempTick % 150 == 15) { var ds = Disks; ThreadPool.QueueUserWorkItem(delegate { try { Sys.Temps(ds.Where(d => !d.Hdd || d.R.V.Concat(d.W.V).Any(v => v > 0)).ToList()); } catch { } }); }   // 每 5 分鐘；不查詢閒置中的傳統硬碟
         foreach (var d in Disks) {
             string n = d.Letters == "" ? d.Model : d.Letters.Replace(" ", Lang.L(":、", ":, ")) + ":"; int lim = d.Hdd ? 55 : 70; Rule("t" + d.Num + d.Model, d.Temp >= lim, d.Temp < lim - 5, Lang.L("磁碟溫度過高", "Drive temperature high"), n + Lang.L(" 目前 ", " is at ") + d.Temp + Lang.L("°C。", "°C."));
@@ -320,14 +357,8 @@ class Stats {
         RamTotal = m.total / 1073741824.0; RamUsed = (m.total - m.avail) / 1073741824.0; Ram.Add((float)(100 * RamUsed / RamTotal));
 
         if (HasGpu) {
-            N.UTIL ut; N.GMEM gm; uint t, w;
-            if (N.nvmlDeviceGetUtilizationRates(dev, out ut) == 0) Gpu.Add(ut.gpu);
-            else { HasGpu = false; try { N.nvmlShutdown(); } catch { } }   // 驅動更新或重設後，稍後重連
-            if (HasGpu && N.nvmlDeviceGetMemoryInfo(dev, out gm) == 0) {
-                VramTotal = gm.total / 1073741824.0; VramUsed = gm.used / 1073741824.0; Vram.Add((float)(100 * VramUsed / VramTotal));
-            }
-            if (HasGpu && N.nvmlDeviceGetTemperature(dev, 0, out t) == 0) Temp = (int)t;
-            if (HasGpu && N.nvmlDeviceGetPowerUsage(dev, out w) == 0) Watt = w / 1000.0;
+            Card.Read(); HasGpu = Card.Ok;   // 驅動更新或重設後，稍後重新尋找
+            if (HasGpu) { Gpu.Add((float)Card.Load); VramTotal = Card.Total; VramUsed = Card.Used; Vram.Add((float)(VramTotal > 0 ? 100 * VramUsed / VramTotal : 0)); Temp = Card.Temp; }
         } else if (++retry % 15 == 0) InitGpu();
 
         SampleDisks(); SampleUps(); Check();
@@ -361,21 +392,29 @@ class Stats {
     }
 }
 
-// 更新檢查：每天一次向 GitHub 詢問最新版號，不傳送任何資料，也不自動下載
+// 更新檢查：啟動後向 GitHub 詢問一次最新版號，不傳送任何資料，也不自動下載
 static class Updater {
-    public const string Page = "https://github.com/sdgary56249128/TaskbarStats/releases/latest";
-    public static bool On = true; public static string Found, Told = ""; static int busy;
-    public static void Check(Action done) {
-        if (!On || Interlocked.Exchange(ref busy, 1) == 1) return;
-        ThreadPool.QueueUserWorkItem(delegate {
+    const string Host = "github.com", Path = "/sdgary56249128/TaskbarStats/releases/latest";
+    public static bool On = true, Done; public static string Found, Told = "";
+    [DllImport("winhttp.dll", CharSet = CharSet.Unicode)] static extern IntPtr WinHttpOpen(string ua, int type, string proxy, string bypass, int flags);
+    [DllImport("winhttp.dll", CharSet = CharSet.Unicode)] static extern IntPtr WinHttpConnect(IntPtr h, string host, ushort port, int r);
+    [DllImport("winhttp.dll", CharSet = CharSet.Unicode)] static extern IntPtr WinHttpOpenRequest(IntPtr h, string verb, string path, string ver, string refer, IntPtr types, int flags);
+    [DllImport("winhttp.dll")] static extern bool WinHttpSetOption(IntPtr h, int o, ref int v, int n);
+    [DllImport("winhttp.dll")] static extern bool WinHttpSendRequest(IntPtr h, IntPtr hd, int hn, IntPtr d, int dn, int total, IntPtr c);
+    [DllImport("winhttp.dll")] static extern bool WinHttpReceiveResponse(IntPtr h, IntPtr r);
+    [DllImport("winhttp.dll", CharSet = CharSet.Unicode)] static extern bool WinHttpQueryHeaders(IntPtr h, int level, IntPtr name, StringBuilder b, ref int n, IntPtr idx);
+    [DllImport("winhttp.dll")] static extern bool WinHttpCloseHandle(IntPtr h);
+    public static void Check(Action found) {
+        if (!On || Done) return; ThreadPool.QueueUserWorkItem(delegate {
+            IntPtr a = IntPtr.Zero, b = a, c = a;
             try {
-                System.Net.ServicePointManager.SecurityProtocol |= (System.Net.SecurityProtocolType)3072;   // TLS 1.2
-                var q = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(Page); q.Method = "HEAD"; q.AllowAutoRedirect = false; q.Timeout = 15000; q.UserAgent = "TaskbarStats";
-                using (var r = q.GetResponse()) { var u = r.Headers["Location"] ?? ""; int i = u.LastIndexOf("/tag/v"); Version v; if (i > 0 && Version.TryParse(u.Substring(i + 6), out v)) { Found = v > new Version(Program.Ver) ? v.ToString() : null; if (Found != null) done(); } }
-            } catch { } finally { Interlocked.Exchange(ref busy, 0); }   // 沒有網路就等下次
+                a = WinHttpOpen("TaskbarStats", 4, null, null, 0); b = WinHttpConnect(a, Host, 443, 0); c = WinHttpOpenRequest(b, "HEAD", Path, null, null, IntPtr.Zero, 0x800000); int off = 2; WinHttpSetOption(c, 63, ref off, 4);   // 不跟隨轉址，版號就在轉址位置裡
+                var s = new StringBuilder(1024); int n = 2048; if (!WinHttpSendRequest(c, IntPtr.Zero, 0, IntPtr.Zero, 0, 0, IntPtr.Zero) || !WinHttpReceiveResponse(c, IntPtr.Zero) || !WinHttpQueryHeaders(c, 33, IntPtr.Zero, s, ref n, IntPtr.Zero)) return;
+                var u = s.ToString(); int i = u.LastIndexOf("/tag/v"); Version v; if (i > 0 && Version.TryParse(u.Substring(i + 6), out v)) { Done = true; if (v > new Version(Program.Ver)) { Found = v.ToString(); found(); } }
+            } catch { } finally { foreach (var h in new[] { c, b, a }) if (h != IntPtr.Zero) WinHttpCloseHandle(h); }
         });
     }
-    public static void Open() { try { Process.Start(Page); } catch { } }
+    public static void Open() { try { Process.Start("https://" + Host + Path); } catch { } }
 }
 // 網速單位：MB/s（位元組）或 Mbps（位元，1 MB/s = 8 Mbps）
 static class NetUnit {
@@ -431,6 +470,24 @@ static class Draw {
     }
 }
 
+// UI Automation 原生介面，只宣告用到的部分（.NET 版會連帶載入 WPF，多佔約 7 MB）
+static class Uia {
+    [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IAuto {
+        void a0(); void a1(); void a2(); IElem FromHandle(IntPtr h); void a4(); void a5(); void a6(); void a7(); void a8(); void a9(); void a10(); void a11(); void a12(); void a13(); void a14(); void a15(); void a16();
+        ICache CreateCache(); void a18(); void a19(); [return: MarshalAs(UnmanagedType.IUnknown)] object Property(int id, [MarshalAs(UnmanagedType.Struct)] object v); }
+    [ComImport, Guid("d22108aa-8ac5-49a5-837b-37bbb3d7591e"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IElem {
+        void b0(); void b1(); void b2(); void b3(); void b4(); IArr FindAll(int scope, [MarshalAs(UnmanagedType.IUnknown)] object cond, ICache c); void b6(); void b7(); void b8(); [return: MarshalAs(UnmanagedType.Struct)] object Cached(int id); }
+    [ComImport, Guid("b32a92b5-bc25-4078-9c08-d7ee95c48e03"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ICache { void Add(int id); void c1(); void c2(); void c3(); void c4(); void c5(); void c6(); void c7(); void SetMode(int m); }
+    [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface IArr { int Count(); IElem Get(int i); }
+    static IAuto auto; static object cond; static ICache cache;
+    public static double Right(IntPtr h) {
+        if (auto == null) { auto = (IAuto)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("ff48dba4-60ef-4201-aa87-54103eef594e"))); cond = auto.Property(30012, "Taskbar.TaskListButtonAutomationPeer"); cache = auto.CreateCache(); cache.Add(30001); cache.SetMode(0); }
+        double right = 0; IElem root = null; IArr l = null;
+        try { root = auto.FromHandle(h); l = root.FindAll(4, cond, cache); int n = l.Count(); for (int i = 0; i < n; i++) { var e = l.Get(i); var r = e.Cached(30001) as double[]; if (r != null && r.Length == 4 && r[2] > 0) right = Math.Max(right, r[0] + r[2]); Marshal.ReleaseComObject(e); } }
+        finally { if (l != null) Marshal.ReleaseComObject(l); if (root != null) Marshal.ReleaseComObject(root); } return right;
+    }
+}
+
 class Bar : Form {
     public const int W = 416, H = 44; static readonly int[] Wide = { 416, 332, 168 }, Slim = { 216, 174, 90 };   // 完整 / 無網速 / 只有 CPU、GPU
     public static bool Compact = true; static int[] Ws { get { return Compact ? Slim : Wide; } }   // 精簡：數字在圓內
@@ -456,7 +513,7 @@ class Bar : Form {
         Location = new Point(-32000, -32000); Text = "TaskbarStats"; Load2();
 
         // 警示：用到時才顯示通知區圖示，10 秒後收起
-        tip.BalloonTipClicked += delegate { if (tipUpdate) Updater.Open(); }; updates.Tick += delegate { updates.Interval = 86400000; CheckUpdate(); }; updates.Start();
+        tip.BalloonTipClicked += delegate { if (tipUpdate) Updater.Open(); }; updates.Tick += delegate { if (tries == 0) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(8000); N.Trim(); }); updates.Interval = 60000; if (Updater.Done || !Updater.On || ++tries > 3) updates.Stop(); else CheckUpdate(); }; updates.Start();
         tip.Icon = SystemIcons.Warning; tip.Text = "TaskbarStats"; tipOff.Interval = 10000; tipOff.Tick += delegate { tipOff.Stop(); tip.Visible = false; };
         st.Alert = (k, a, b) => { if (notify) Tell(a, b); };
         st.Sample(); Probe(N.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Shell_TrayWnd", null));
@@ -473,7 +530,7 @@ class Bar : Form {
         l.Add(Flyout.Line());
         l.Add(Flyout.Switch(0xE7E8, Lang.L("開機自動啟動", "Start with Windows"), null, IsRun(), ToggleRun));
         l.Add(Flyout.Switch(0xEA8F, Lang.L("警示通知", "Alerts"), Lang.L("過熱、空間不足、停電", "Heat, low space, power outage"), notify, () => { notify = !notify; Save(); }));
-        l.Add(Flyout.Switch(0xE895, Lang.L("檢查更新", "Check for updates"), Lang.L("每天一次，連線至 GitHub", "Once a day, via GitHub"), Updater.On, () => { Updater.On = !Updater.On; Save(); CheckUpdate(); }));
+        l.Add(Flyout.Switch(0xE895, Lang.L("檢查更新", "Check for updates"), Lang.L("啟動時一次，連線至 GitHub", "Once at startup, via GitHub"), Updater.On, () => { Updater.On = !Updater.On; Save(); if (Updater.On) CheckUpdate(); }));
         l.Add(Flyout.Switch(0xE7F4, Lang.L("顯示在副螢幕", "Show on second display"), null, second, () => { second = !second; offset = 0; Save(); Follow(); }));
         l.Add(Flyout.Switch(0xE718, Lang.L("工具列隱藏時仍顯示", "Stay when taskbar hides"), Lang.L("OLED 螢幕不建議", "Not advised on OLED"), pinned, () => { pinned = !pinned; Save(); Follow(); }));
         l.Add(Flyout.Line());
@@ -490,11 +547,11 @@ class Bar : Form {
     void Save() { try { File.WriteAllLines(ini, new[] { "offset=" + offset, "pinned=" + (pinned ? 1 : 0), "second=" + (second ? 1 : 0), "notify=" + (notify ? 1 : 0), "lang=" + Lang.Mode, "compact=" + (Compact ? 1 : 0), "bits=" + (NetUnit.Bits ? 1 : 0), "update=" + (Updater.On ? 1 : 0), "told=" + Updater.Told }.Concat(pins.Select(p => { var q = p.Saved; return "pin=" + q.X + "," + q.Y + "," + p.PageName; }))); } catch { } }
     void Hook(Panel2 p) {   // 釘選後脫離工具列，成為獨立視窗並記住位置；可同時釘選多個
         p.Changed = q => { if (!pins.Contains(q)) { pins.Add(q); if (panel == q) panel = null; } Save(); };
-        p.FormClosed += delegate(object o, FormClosedEventArgs e) { if (panel == p) { panel = null; panelClosed = Environment.TickCount; } if (pins.Remove(p) && e.CloseReason != CloseReason.WindowsShutDown && !quitting) Save(); };
+        p.FormClosed += delegate(object o, FormClosedEventArgs e) { if (panel == p) { panel = null; panelClosed = Environment.TickCount; ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(3000); if (panel == null) N.Trim(); }); } if (pins.Remove(p) && e.CloseReason != CloseReason.WindowsShutDown && !quitting) Save(); };
     }
     readonly NotifyIcon tip = new NotifyIcon(); readonly System.Windows.Forms.Timer tipOff = new System.Windows.Forms.Timer(); bool notify = true;
     void Tell(string a, string b, bool update = false) { tipOff.Stop(); tipUpdate = update; tip.Icon = update ? SystemIcons.Information : SystemIcons.Warning; tip.Visible = true; tip.ShowBalloonTip(8000, a, b, update ? ToolTipIcon.Info : ToolTipIcon.Warning); tipOff.Start(); }
-    bool tipUpdate; readonly System.Windows.Forms.Timer updates = new System.Windows.Forms.Timer { Interval = 60000 };   // 啟動 1 分鐘後檢查，之後每天一次
+    bool tipUpdate; readonly System.Windows.Forms.Timer updates = new System.Windows.Forms.Timer { Interval = 20000 }; int tries;   // 啟動 20 秒後檢查一次；還沒連上網路才重試，最多 3 次
     void CheckUpdate() { Updater.Check(() => { try { BeginInvoke((Action)delegate { if (Updater.Told == Updater.Found) return; Updater.Told = Updater.Found; Save(); Tell(Lang.L("TaskbarStats 有新版本", "TaskbarStats update available"), Updater.Found + Lang.L("，點此開啟下載頁。", ". Click to open the download page."), true); }); } catch { } }); }
     protected override void WndProc(ref Message m) { base.WndProc(ref m); if (m.Msg == 0x219) st.Rescan(); }   // 裝置插拔
     bool quitting; protected override void OnFormClosing(FormClosingEventArgs e) { quitting = true; tip.Visible = false; base.OnFormClosing(e); }
@@ -511,8 +568,7 @@ class Bar : Form {
         ThreadPool.QueueUserWorkItem(delegate {
             try {
                 var br = N.FindWindowEx(tray, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null); double right = 0;
-                if (br != IntPtr.Zero) { var cr = new CacheRequest(); cr.Add(AutomationElement.BoundingRectangleProperty); cr.AutomationElementMode = AutomationElementMode.None;
-                    var root = AutomationElement.FromHandle(br); using (cr.Activate()) foreach (AutomationElement x in root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "Taskbar.TaskListButtonAutomationPeer"))) { var q = x.Cached.BoundingRectangle; if (!q.IsEmpty && q.Right > right) right = q.Right; } }
+                if (br != IntPtr.Zero) right = Uia.Right(br);
                 if ((int)right != iconsRight) { iconsRight = (int)right; BeginInvoke((Action)Follow); }
             } catch { } finally { Interlocked.Exchange(ref probing, 0); }
         });
@@ -630,7 +686,7 @@ class Panel2 : Form {
     public const int W = 368; const float P = 12, CW = W - 2 * P;   // 面板寬、外距、卡片寬
     static readonly Color Bg = Color.FromArgb(24, 24, 27), Card = Color.FromArgb(20, 255, 255, 255), Over = Color.FromArgb(40, 255, 255, 255), Track = Color.FromArgb(38, 255, 255, 255);
     public class Data {   // 背景執行緒整批換掉，畫面只讀
-        public Proc[] Cpu = new Proc[0], Mem = new Proc[0], Io = new Proc[0], Vram = new Proc[0]; public float[] Cores = new float[0]; public double User, Kernel, Mhz;
+        public Proc[] Cpu = new Proc[0], Mem = new Proc[0], Io = new Proc[0], Vram = new Proc[0]; public float[] Cores = new float[0]; public double User, Kernel, Mhz, Watt;
         public Sys.PERF Perf; public uint Clock, MemClock, Fan; public bool HasFan; public List<UsbDev> Usb = new List<UsbDev>();
     }
     // 收集「面板打開時」才需要的細節
@@ -639,7 +695,7 @@ class Panel2 : Form {
         public static string CpuName = ""; static readonly double BaseMhz = ReadBase();
         static double ReadBase() { try { using (var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0")) { CpuName = ((string)k.GetValue("ProcessorNameString", "")).Replace("(R)", "").Replace("(TM)", "").Trim(); int a = CpuName.IndexOf(" CPU"); if (a > 0) CpuName = CpuName.Substring(0, a); return Convert.ToDouble(k.GetValue("~MHz", 0)); } } catch { return 0; } }
         static Proc[] Top(IEnumerable<Proc> e, Func<Proc, double> f, int n) { return e.Where(x => f(x) > 0).OrderByDescending(f).Take(n).ToArray(); }
-        Data last; public bool Fresh; string lastPage = "";
+        Data last; Smi nv; public bool Fresh; string lastPage = "";
         public Data Next(string page, Stats st) {
             var d = new Data(); double dt = sw.Elapsed.TotalSeconds; bool full = last == null || prev == null || dt >= (last.Cpu.Length == 0 ? 0.4 : 0.9);
             Dictionary<int, double> vr = null;
@@ -647,7 +703,7 @@ class Panel2 : Form {
                 if (vram == null) vram = new Sys.Pdh(@"\GPU Process Memory(*)\Dedicated Usage"); vr = new Dictionary<int, double>();
                 foreach (var k in vram.Read()) { var a = k.Key.Split('_'); int id; if (a.Length > 1 && int.TryParse(a[1], out id)) { double o; vr.TryGetValue(id, out o); vr[id] = o + k.Value; } }
             }
-            d.Clock = st.Clock(0); d.MemClock = st.Clock(2); d.HasFan = st.Fan(out d.Fan);
+            d.MemClock = (uint)st.Card.MemMhz; if (page == "gpu") { if (nv == null) nv = new Smi(); nv.Read(d); } else if (nv != null) { nv.Dispose(); nv = null; }
             var by = new Dictionary<string, Proc>();
             if (full || vr != null) {
                 var cur = Sys.Procs();
@@ -673,7 +729,7 @@ class Panel2 : Form {
             if (tick++ % 5 == 0) Sys.Space(st.Disks); if (page == "disk" && (tick % 5 == 1 || lastPage != "disk")) Sys.Temps(st.Disks); lastPage = page;
             Fresh = last == null; return last = d;
         }
-        public void Dispose() { if (mhz != null) mhz.Dispose(); if (vram != null) vram.Dispose(); }
+        public void Dispose() { if (nv != null) nv.Dispose(); if (mhz != null) mhz.Dispose(); if (vram != null) vram.Dispose(); }
     }
 
     readonly Stats st; float s; volatile Data data = cache ?? new Data(); static Data cache; volatile bool closed, asleep; volatile string page = ""; readonly AutoResetEvent wake = new AutoResetEvent(false);
@@ -879,9 +935,9 @@ class Panel2 : Form {
         void Home() {
             Head(Lang.L("系統狀態", "System"), Lang.L("運作時間 ", "Up ") + Up(), false);
             float tw = (CW - 8) / 2, x1 = P, x2 = P + tw + 8, y1 = y;
-            Tile("cpu", x1, tw, 0xEEA1, Lang.L("處理器", "CPU"), st.Cpu.Last, d.Mhz > 0 ? (d.Mhz / 1000).ToString("0.0") + " GHz" : "", Environment.ProcessorCount + Lang.L(" 個邏輯處理器", " logical processors"), st.Cpu, Draw.Blue);
-            if (st.HasGpu) { Tile("gpu", x2, tw, 0xE7F4, Lang.L("顯示卡", "GPU"), st.Gpu.Last, st.Temp + "°C", "VRAM " + st.VramUsed.ToString("0.0") + " / " + st.VramTotal.ToString("0") + " GB", st.Gpu, Draw.Green); y += 120; }
-            float rx = st.HasGpu ? x1 : x2; Tile("ram", rx, tw, 0xEEA0, Lang.L("記憶體", "Memory"), st.Ram.Last, "", st.RamUsed.ToString("0.0") + " / " + st.RamTotal.ToString("0.0") + " GB", st.Ram, Draw.Purple); if (!st.HasGpu) y += 120;
+            Tile("cpu", x1, tw, 0xEEA1, "CPU", st.Cpu.Last, d.Mhz > 0 ? (d.Mhz / 1000).ToString("0.0") + " GHz" : "", Environment.ProcessorCount + Lang.L(" 個邏輯核心", " logical cores"), st.Cpu, Draw.Blue);
+            if (st.HasGpu) { Tile("gpu", x2, tw, 0xE7F4, "GPU", st.Gpu.Last, st.TempText, "VRAM " + st.VramUsed.ToString("0.0") + " / " + st.VramTotal.ToString("0") + " GB", st.Gpu, Draw.Green); y += 120; }
+            float rx = st.HasGpu ? x1 : x2; Tile("ram", rx, tw, 0xEEA0, "RAM", st.Ram.Last, "", st.RamUsed.ToString("0.0") + " / " + st.RamTotal.ToString("0.0") + " GB", st.Ram, Draw.Purple); if (!st.HasGpu) y += 120;
             float nx = st.HasGpu ? x2 : x1, nw = st.HasGpu ? tw : CW; TileBack("net", nx, nw, st.Down, Peak(102400, st.Down, st.Up), Draw.Teal, st.Up, Draw.Orange); Chip(0xE774, Draw.Teal, nx + 12, y + 11); T(Lang.L("網路", "Network"), 12, false, Draw.Dim, nx + 41, y + 14);
             Icon(0xE74B, 11, Draw.Teal, nx + 19, y + 50); T(NetUnit.Rate(st.Down.Last), 13, true, Draw.Ink, nx + 32, y + 41); Icon(0xE74A, 11, Draw.Orange, nx + 19, y + 71); T(NetUnit.Rate(st.Up.Last), 13, true, Draw.Ink, nx + 32, y + 62); y = y1 + 240;
             var ds = st.Disks; CardBox(34 + ds.Count * 21 + 6, "disk"); T(Lang.L("磁碟", "Drives"), 12, false, Draw.Dim, P + 14, y + 10); TR(Lang.L("讀取 ", "Read ") + Stats.Rate(ds.Sum(a => a.RBps)) + Lang.L("    寫入 ", "    Write ") + Stats.Rate(ds.Sum(a => a.WBps)), 11, false, Draw.Dim, P + CW - 28, y + 11);
@@ -922,22 +978,23 @@ class Panel2 : Form {
             for (int i = 0; i < kv.Length / 2; i++) { float x = P + 14 + (i % 2) * (CW / 2), q = y + 9 + i / 2 * 38; T(kv[2 * i], 11, false, Draw.Dim, x, q); T(Cut(kv[2 * i + 1], 13, CW / 2 - 18), 13, false, Draw.Ink, x, q + 14); } y += h + 8;
         }
         void Cpu() {
-            Head(Lang.L("處理器", "CPU"), Collector.CpuName, true); Big(st.Cpu.Last.ToString("0") + "%", Hot(st.Cpu.Last, Draw.Blue), "", st.Cpu, 100, null, Draw.Blue);
-            int n = Environment.ProcessorCount, per = Math.Min(n, 16), rows = (n + per - 1) / per; float h = 34 + rows * 46 + 4; CardBox(h, null); T(Lang.L("核心使用率", "Per core"), 12, false, Draw.Dim, P + 14, y + 10); float bw = (CW - 28 - (per - 1) * 6) / per;
-            for (int i = 0; i < n; i++) { float v = i < d.Cores.Length ? d.Cores[i] : 0, x = P + 14 + i % per * (bw + 6), q = y + 32 + i / per * 46; Box(x, q, bw, 40, Draw.Small, Track); if (v > 0) { float f = Math.Max(3, 40 * v / 100); Box(x, q + 40 - f, bw, f, Math.Min(Draw.Small, f / 2), Hot(v, Draw.Blue)); } } y += h + 8;
+            Head("CPU", Collector.CpuName, true); Big(st.Cpu.Last.ToString("0") + "%", Hot(st.Cpu.Last, Draw.Blue), "", st.Cpu, 100, null, Draw.Blue);
+            // 核心長條：依核心數自動分排與縮小，每排數量平均
+            int n = Math.Max(Environment.ProcessorCount, d.Cores.Length), per = n <= 16 ? n : n <= 32 ? (n + 1) / 2 : 32, rows = (n + per - 1) / per; float gap = per <= 16 ? 6 : 3, bh = rows == 1 ? 40 : rows == 2 ? 30 : 20, h = 32 + rows * (bh + 6) + 6; CardBox(h, null); T(Lang.L("核心使用率", "Per core"), 12, false, Draw.Dim, P + 14, y + 10); if (n > 16) TR(n.ToString(), 11, false, Draw.Dim, P + CW - 14, y + 11); float bw = (CW - 28 - (per - 1) * gap) / per;
+            for (int i = 0; i < n; i++) { float v = i < d.Cores.Length ? d.Cores[i] : 0, x = P + 14 + i % per * (bw + gap), q = y + 32 + i / per * (bh + 6); Box(x, q, bw, bh, Math.Min(Draw.Small, bw / 3), Track); if (v > 0) { float f = Math.Max(2, bh * v / 100); Box(x, q + bh - f, bw, f, Math.Min(Math.Min(Draw.Small, bw / 3), f / 2), Hot(v, Draw.Blue)); } } y += h + 8;
             Facts(Lang.L("使用者", "User"), d.User.ToString("0.0") + "%", Lang.L("系統", "System"), d.Kernel.ToString("0.0") + "%", Lang.L("時脈", "Clock"), d.Mhz > 0 ? (d.Mhz / 1000).ToString("0.00") + " GHz" : "—", Lang.L("運作時間", "Uptime"), Up(), Lang.L("處理程序", "Processes"), d.Perf.Procs.ToString("N0"), Lang.L("執行緒", "Threads"), d.Perf.Threads.ToString("N0"));
             List(Lang.L("CPU 使用率排行", "Top CPU"), d.Cpu, 0, a => a.Cpu.ToString("0.0") + "%", a => a.Cpu, 100, Draw.Blue);
         }
         void Gpu() {
-            Head(Lang.L("顯示卡", "GPU"), st.GpuName.Replace("NVIDIA GeForce ", ""), true); Big(st.Gpu.Last.ToString("0") + "%", Draw.Green, "", st.Gpu, 100, null, Draw.Green);
-            CardBox(48, null); T(Lang.L("顯示記憶體", "VRAM"), 12, false, Draw.Dim, P + 14, y + 8); TR(st.VramUsed.ToString("0.0") + " / " + st.VramTotal.ToString("0.0") + " GB", 12, false, Draw.Ink, P + CW - 14, y + 8); Meter(P + 14, y + 31, CW - 28, 7, st.Vram.Last, Draw.Green); y += 56;
-            Facts(Lang.L("溫度", "Temperature"), st.Temp + "°C", Lang.L("耗電", "Power"), st.Watt.ToString("0") + " W", Lang.L("核心時脈", "Core clock"), d.Clock + " MHz", Lang.L("記憶體時脈", "Memory clock"), d.MemClock + " MHz", Lang.L("風扇", "Fan"), d.HasFan ? (d.Fan == 0 ? Lang.L("停止", "Stopped") : d.Fan + "%") : "—", Lang.L("可用顯示記憶體", "VRAM available"), (st.VramTotal - st.VramUsed).ToString("0.0") + " GB");
-            List(Lang.L("顯示記憶體使用量排行", "Top VRAM"), d.Vram, 0, a => GB(a.Vram), a => a.Vram, st.VramTotal * 1073741824.0, Draw.Green);
+            Head("GPU", st.GpuName.Replace("NVIDIA GeForce ", ""), true); Big(st.Gpu.Last.ToString("0") + "%", Draw.Green, "", st.Gpu, 100, null, Draw.Green);
+            CardBox(48, null); T("VRAM", 12, false, Draw.Dim, P + 14, y + 8); TR(st.VramUsed.ToString("0.0") + " / " + st.VramTotal.ToString("0.0") + " GB", 12, false, Draw.Ink, P + CW - 14, y + 8); Meter(P + 14, y + 31, CW - 28, 7, st.Vram.Last, Draw.Green); y += 56;
+            Facts(Lang.L("溫度", "Temperature"), st.TempText, Lang.L("耗電", "Power"), d.Watt > 0 ? d.Watt.ToString("0") + " W" : !Smi.Has && st.Card.Power > 0 ? st.Card.Power.ToString("0") + "% TDP" : "—", Lang.L("核心時脈", "Core clock"), (d.Clock > 0 ? d.Clock + " MHz" : "—"), Lang.L("VRAM 時脈", "VRAM clock"), (d.MemClock > 0 ? d.MemClock + " MHz" : "—"), Lang.L("風扇", "Fan"), d.HasFan ? (d.Fan == 0 ? Lang.L("停止", "Stopped") : d.Fan + "%") : "—", Lang.L("可用 VRAM", "VRAM available"), (st.VramTotal - st.VramUsed).ToString("0.0") + " GB");
+            List(Lang.L("VRAM 使用量排行", "Top VRAM"), d.Vram, 0, a => GB(a.Vram), a => a.Vram, st.VramTotal * 1073741824.0, Draw.Green);
         }
         void Ram() {
-            double pg = d.Perf.Page.ToInt64(); Head(Lang.L("記憶體", "Memory"), Lang.L("總計 ", "Total ") + st.RamTotal.ToString("0.0") + " GB", true); Big(st.Ram.Last.ToString("0") + "%", Hot(st.Ram.Last, Draw.Purple), st.RamUsed.ToString("0.0") + " / " + st.RamTotal.ToString("0.0") + " GB", st.Ram, 100, null, Draw.Purple, 110);
+            double pg = d.Perf.Page.ToInt64(); Head("RAM", Lang.L("總計 ", "Total ") + st.RamTotal.ToString("0.0") + " GB", true); Big(st.Ram.Last.ToString("0") + "%", Hot(st.Ram.Last, Draw.Purple), st.RamUsed.ToString("0.0") + " / " + st.RamTotal.ToString("0.0") + " GB", st.Ram, 100, null, Draw.Purple, 110);
             Facts(Lang.L("可用", "Available"), (st.RamTotal - st.RamUsed).ToString("0.0") + " GB", Lang.L("快取", "Cached"), GB(d.Perf.Cache.ToInt64() * pg), Lang.L("已認可", "Committed"), GB(d.Perf.Commit.ToInt64() * pg), Lang.L("認可上限", "Commit limit"), GB(d.Perf.Limit.ToInt64() * pg));
-            List(Lang.L("記憶體使用量排行", "Top memory"), d.Mem, 0, a => GB(a.Mem), a => a.Mem, 0, Draw.Purple);
+            List(Lang.L("RAM 使用量排行", "Top RAM"), d.Mem, 0, a => GB(a.Mem), a => a.Mem, 0, Draw.Purple);
         }
         void Net() {
             Head(Lang.L("網路", "Network"), st.NicName == "" ? Lang.L("未連線", "Not connected") : st.NicName, true); float gh = (H - P - 44 - 132) / 2 - 74;   // 兩張圖平分剩餘高度
@@ -1039,7 +1096,7 @@ class Flyout : Form {
 }
 
 static class Program {
-    public const string Ver = "2026.12.31.3";   // 日期 + 當天第幾版
+    public const string Ver = "2026.12.31.4";   // 日期 + 當天第幾版
     static float RenderScale = 2;
     // 設定檔：exe 旁已有 settings.ini 就用該資料夾（可攜），否則存到使用者的 AppData
     public static string DataFile(string name) {

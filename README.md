@@ -2,7 +2,7 @@
 
 [English](#english) | 繁體中文
 
-Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、GPU、顯示記憶體與記憶體用量，點擊後向上展開詳細面板。
+Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、GPU、VRAM 與 RAM 用量，點擊後向上展開詳細面板。
 
 ![預覽](docs/preview-zh.png)
 
@@ -10,7 +10,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 **[下載最新版](https://github.com/sdgary56249128/TaskbarStats/releases/latest)**
 
-單一執行檔，不需安裝、驅動程式或管理員權限。唯一的網路連線是每天向 GitHub 檢查一次新版本，不傳送電腦資訊，可在選單關閉。
+單一執行檔，不需安裝、驅動程式或管理員權限。唯一的網路連線是啟動時向 GitHub 檢查一次新版本，不傳送電腦資訊，可在選單關閉。
 
 ## 使用
 
@@ -20,10 +20,10 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 ## 功能
 
-- 處理器、顯示卡（NVIDIA）、記憶體、網路、磁碟、UPS、USB 的詳細頁面
+- CPU、GPU、RAM、網路、磁碟、UPS、USB 的詳細頁面
 - 面板可釘選成獨立視窗，放在任何螢幕並記住位置，可同時釘選多個
 - 排行中點選程式可結束處理程序（需二次確認，系統必要程序不提供）
-- 警示通知：顯示卡或磁碟過熱、磁碟空間不足、市電中斷、UPS 負載過高或電量偏低
+- 警示通知：GPU 或磁碟過熱、磁碟空間不足、市電中斷、UPS 負載過高或電量偏低
 - 繁體中文與英文介面，預設依系統語言
 - 有新版本時通知，點擊開啟下載頁，不會自動下載或安裝
 - 依各螢幕縮放比例調整大小；工具列空間不足時自動縮短
@@ -37,7 +37,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 ## 限制
 
 - 不顯示 CPU 溫度（需要核心驅動程式）
-- 顯示卡資訊僅支援 NVIDIA；AMD 與 Intel 顯示為「—」
+- GPU 使用率、VRAM 與溫度透過 Windows 讀取，理論上支援各廠牌，但只在 NVIDIA 上驗證過；瓦數、核心時脈與風扇僅支援 NVIDIA
 - UPS 需支援標準 USB HID Power Device 介面
 - 僅在一台 Windows 11 電腦上測試過；Windows 10 未測試
 
@@ -45,7 +45,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 ## 回報問題
 
-請到 [Issues](https://github.com/sdgary56249128/TaskbarStats/issues) 說明 Windows 版本、顯示卡與螢幕縮放比例。若有 `error.log`（與設定檔同一資料夾）請一併附上。
+請到 [Issues](https://github.com/sdgary56249128/TaskbarStats/issues) 說明 Windows 版本、GPU 與螢幕縮放比例。若有 `error.log`（與設定檔同一資料夾）請一併附上。
 
 授權：[MIT](LICENSE)
 
@@ -59,15 +59,15 @@ A performance widget for the Windows 11 taskbar. Rings show network speed, CPU, 
 
 **[Download the latest release](https://github.com/sdgary56249128/TaskbarStats/releases/latest)**
 
-Single executable. No installer, driver or administrator rights. The only network connection is a daily check for a new version on GitHub; it sends no system information and can be turned off in the menu.
+Single executable. No installer, driver or administrator rights. The only network connection is one check for a new version on GitHub at startup; it sends no system information and can be turned off in the menu.
 
 **Use:** run `TaskbarStats.exe`. Left-click opens the panel, clicking the network ring switches between MB/s and Mbps, right-click opens settings, middle-click switches between compact and full view, and dragging moves the widget. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
 
-**Features:** detail pages for CPU, GPU (NVIDIA), memory, network, drives, UPS and USB; panels that can be pinned on any display; ending a process from the lists; alerts for heat, low disk space and power outages; update notifications; Traditional Chinese and English.
+**Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; panels that can be pinned on any display; ending a process from the lists; alerts for heat, low disk space and power outages; update notifications; Traditional Chinese and English.
 
 **Build:** run `build.cmd`. It uses the compiler that ships with Windows.
 
-**Limits:** no CPU temperature; GPU data on NVIDIA only; tested on one Windows 11 PC; Windows 10 is untested. Settings are stored in `%LOCALAPPDATA%\TaskbarStats`.
+**Limits:** no CPU temperature; GPU usage, VRAM and temperature come from Windows and should work on any brand but have only been verified on NVIDIA; power, core clock and fan are NVIDIA only; tested on one Windows 11 PC; Windows 10 is untested. Settings are stored in `%LOCALAPPDATA%\TaskbarStats`.
 
 **Feedback:** open an [issue](https://github.com/sdgary56249128/TaskbarStats/issues) with your Windows version, GPU and display scaling. Attach `error.log` from the settings folder if there is one.
 
