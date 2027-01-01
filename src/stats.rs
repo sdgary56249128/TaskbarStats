@@ -34,7 +34,7 @@ impl Stats {
         let k = self.ups_tick; self.ups_tick += 1; if k % (if self.ups_found { 5 } else { 30 }) != 0 || UPS_BUSY.swap(true, Relaxed) { return; } let (mut u, mut found) = (self.ups.clone(), self.ups_found);
         std::thread::spawn(move || { if !found { found = u.find(); } if found { u.read(); found = u.ok; } let mut s = st(); if u.ok && u.load >= 0.0 { s.load.add(u.load as f32); } s.ups = u; s.ups_found = found; UPS_BUSY.store(false, Relaxed); });
     }
-    fn sample_batts(&mut self) { self.batt_tick += 1; if self.batt_tick % 300 != 3 || BATT_BUSY.swap(true, Relaxed) { return; } let old = self.batts.clone(); std::thread::spawn(move || { let l = batt::scan(&old); st().batts = l; BATT_BUSY.store(false, Relaxed); }); }   // 每 10 分鐘
+    fn sample_batts(&mut self) { self.batt_tick += 1; if self.batt_tick % if batt::ASLEEP.load(Relaxed) { 30 } else { 300 } != 3 || BATT_BUSY.swap(true, Relaxed) { return; } let old = self.batts.clone(); std::thread::spawn(move || { let l = batt::scan(&old); st().batts = l; BATT_BUSY.store(false, Relaxed); }); }   // 每 10 分鐘；無線裝置還沒回應過時每分鐘
     // 同一件事只通知一次，恢復正常後才會再次通知
     fn rule(&mut self, key: String, on: bool, off: bool, t: &str, x: String) { if on { if self.raised.insert(key) { self.alerts.push((t.into(), x)); } } else if off { self.raised.remove(&key); } }
     fn check(&mut self) {
@@ -89,6 +89,7 @@ impl Smi {
 impl Drop for Smi { fn drop(&mut self) { if let Some(p) = &mut self.p { let _ = p.kill(); let _ = p.wait(); } } }
 
 #[derive(Clone, Default)] pub struct Proc { pub name: String, pub pid: u32, pub cpu: f64, pub mem: f64, pub vram: f64 }
+impl Data { pub fn hide(&mut self, n: &str) { for l in [&mut self.cpu, &mut self.mem, &mut self.vram] { l.retain(|p| p.name != n); } } }
 #[derive(Clone, Default)] pub struct Data { pub cpu: Vec<Proc>, pub mem: Vec<Proc>, pub vram: Vec<Proc>, pub cores: Vec<f32>, pub user: f64, pub kernel: f64, pub mhz: f64, pub watt: f64, pub clock: f64, pub mem_clock: f64, pub fan: Option<f64>, pub perf: Perf, pub usb: Vec<UsbDev> }
 #[derive(Clone, Copy, PartialEq, Debug)] #[repr(u8)] pub enum Page { Home, Cpu, Gpu, Ram, Net, Disk, Ups, Usb }
 pub const PAGES: [(Page, &str); 8] = [(Page::Home, ""), (Page::Cpu, "cpu"), (Page::Gpu, "gpu"), (Page::Ram, "ram"), (Page::Net, "net"), (Page::Disk, "disk"), (Page::Ups, "ups"), (Page::Usb, "usb")];

@@ -22,7 +22,7 @@ pub type HookFn = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32);
 
 #[link(name = "tb_user32")] extern "system" {
     pub fn SetProcessDpiAwarenessContext(v: isize) -> i32; pub fn FindWindowExW(p: H, a: H, c: *const u16, t: *const u16) -> H; pub fn GetWindowRect(h: H, r: *mut Rect) -> i32; pub fn GetDpiForWindow(h: H) -> u32;
-    pub fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, t: i32, f: u32) -> i32; pub fn ShowWindow(h: H, c: i32) -> i32; pub fn SetForegroundWindow(h: H) -> i32; pub fn GetForegroundWindow() -> H; pub fn GetClassNameW(h: H, s: *mut u16, n: i32) -> i32;
+    pub fn SetWindowPos(h: H, a: H, x: i32, y: i32, w: i32, t: i32, f: u32) -> i32; pub fn ShowWindow(h: H, c: i32) -> i32; pub fn SetForegroundWindow(h: H) -> i32; pub fn GetForegroundWindow() -> H; pub fn GetAsyncKeyState(k: i32) -> i16; pub fn GetClassNameW(h: H, s: *mut u16, n: i32) -> i32;
     pub fn UpdateLayeredWindow(h: H, d: H, p: *const Pt, s: *const Pt, sd: H, sp: *const Pt, k: u32, b: *const Blend, f: u32) -> i32; pub fn GetDC(h: H) -> H; pub fn ReleaseDC(h: H, d: H) -> i32;
     pub fn SetWindowCompositionAttribute(h: H, d: *mut Wca) -> i32; pub fn SetWinEventHook(a: u32, b: u32, m: H, f: HookFn, pid: u32, tid: u32, fl: u32) -> H; pub fn UnhookWinEvent(k: H) -> i32; pub fn GetWindowThreadProcessId(h: H, pid: *mut u32) -> u32;
     pub fn MonitorFromPoint(p: Pt, f: u32) -> H; pub fn MonitorFromRect(r: *const Rect, f: u32) -> H; pub fn GetMonitorInfoW(m: H, i: *mut MonInfo) -> i32; pub fn EnumDisplayMonitors(d: H, r: *const Rect, f: MonFn, l: isize) -> i32;
