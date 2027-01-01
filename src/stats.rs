@@ -79,13 +79,13 @@ pub fn net_rate(v: f32) -> String { d2(net_val(v)) + if BITS.load(Relaxed) { " M
 pub fn net_short(v: f32) -> String { d1(net_val(v)) + "M" }
 
 // 瓦數、核心時脈與風扇由 NVIDIA 驅動程式內附的 nvidia-smi 提供；只在 GPU 頁面開啟時執行，離開就結束
-struct Smi { p: H, line: Arc<Mutex<String>> }
+struct Smi { p: H, line: Arc<Mutex<String>>, at: Instant }
 fn smi_exe() -> String { let mut b = [0u16; 300]; unsafe { GetSystemDirectoryW(b.as_mut_ptr(), 300); } from_w(&b) + "\\nvidia-smi.exe" }
 pub static HAS_SMI: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::path::Path::new(&smi_exe()).exists());
 impl Smi {
-    fn new() -> Smi { let line = Arc::new(Mutex::new(String::new())); let mut p = 0;
-        if *HAS_SMI { if let Some((h, out)) = spawn(&format!("\"{}\" -i 0 --query-gpu=power.draw,clocks.gr,fan.speed --format=csv,noheader,nounits -l 2", smi_exe())) { p = h; let l = line.clone(); std::thread::spawn(move || for x in std::io::BufReader::new(out).lines().map_while(Result::ok) { *l.lock().unwrap() = x; }); for _ in 0..40 { if !line.lock().unwrap().is_empty() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); } } } Smi { p, line } }
-    fn read(&self, d: &mut Data) { let l = self.line.lock().unwrap(); let a: Vec<Option<f64>> = l.split(',').map(|x| x.trim().parse().ok()).collect(); if a.len() < 3 { return; } d.watt = a[0].unwrap_or(0.0); d.clock = a[1].unwrap_or(0.0); d.fan = a[2]; }
+    fn new() -> Smi { let at = Instant::now(); let line = Arc::new(Mutex::new(String::new())); let mut p = 0;
+        if *HAS_SMI { if let Some((h, out)) = spawn(&format!("\"{}\" -i 0 --query-gpu=power.draw,clocks.gr,fan.speed --format=csv,noheader,nounits -l 2", smi_exe())) { p = h; let l = line.clone(); std::thread::spawn(move || for x in std::io::BufReader::new(out).lines().map_while(Result::ok) { *l.lock().unwrap() = x; }); for _ in 0..40 { if !line.lock().unwrap().is_empty() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); } } } Smi { p, line, at } }
+    fn read(&self, d: &mut Data) { let l = self.line.lock().unwrap(); d.nv = self.p == 0 || !l.is_empty() || self.at.elapsed().as_secs() > 8; let a: Vec<Option<f64>> = l.split(',').map(|x| x.trim().parse().ok()).collect(); if a.len() < 3 { return; } d.watt = a[0].unwrap_or(0.0); d.clock = a[1].unwrap_or(0.0); d.fan = a[2]; }
 }
 impl Drop for Smi { fn drop(&mut self) { if self.p != 0 { unsafe { TerminateProcess(self.p, 0); CloseHandle(self.p); } } } }
 // 在背景執行程式並讀取輸出，不開視窗
@@ -95,7 +95,7 @@ fn spawn(cmd: &str) -> Option<(H, std::fs::File)> { use std::os::windows::io::Fr
 
 #[derive(Clone, Default)] pub struct Proc { pub name: String, pub pid: u32, pub cpu: f64, pub mem: f64, pub vram: f64 }
 impl Data { pub fn hide(&mut self, n: &str) { for l in [&mut self.cpu, &mut self.mem, &mut self.vram] { l.retain(|p| p.name != n); } } }
-#[derive(Clone, Default)] pub struct Data { pub cpu: Vec<Proc>, pub mem: Vec<Proc>, pub vram: Vec<Proc>, pub cores: Vec<f32>, pub user: f64, pub kernel: f64, pub mhz: f64, pub watt: f64, pub clock: f64, pub mem_clock: f64, pub fan: Option<f64>, pub perf: Perf, pub usb: Vec<UsbDev> }
+#[derive(Clone, Default)] pub struct Data { pub cpu: Vec<Proc>, pub mem: Vec<Proc>, pub vram: Vec<Proc>, pub cores: Vec<f32>, pub user: f64, pub kernel: f64, pub mhz: f64, pub watt: f64, pub clock: f64, pub mem_clock: f64, pub fan: Option<f64>, pub nv: bool, pub perf: Perf, pub usb: Vec<UsbDev> }
 #[derive(Clone, Copy, PartialEq, Debug)] #[repr(u8)] pub enum Page { Home, Cpu, Gpu, Ram, Net, Disk, Ups, Usb }
 pub const PAGES: [(Page, &str); 8] = [(Page::Home, ""), (Page::Cpu, "cpu"), (Page::Gpu, "gpu"), (Page::Ram, "ram"), (Page::Net, "net"), (Page::Disk, "disk"), (Page::Ups, "ups"), (Page::Usb, "usb")];
 fn reg_cpu(v: &str, f: u32, b: &mut [u8]) -> u32 { let mut n = b.len() as u32; unsafe { RegGetValueW(0x80000002u32 as i32 as isize, w(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0").as_ptr(), w(v).as_ptr(), f, std::ptr::null_mut(), b.as_mut_ptr(), &mut n); } n }
