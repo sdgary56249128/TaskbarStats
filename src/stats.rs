@@ -1,5 +1,5 @@
 // 取樣與警示；以及面板開啟時才收集的細節
-use crate::{batt::{self, Batt}, dynfn, gfx::tr, sys::*, win::*}; use std::{collections::{HashMap, HashSet}, io::BufRead, os::windows::process::CommandExt, process::{Child, Command, Stdio}, sync::{atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering::Relaxed}, Arc, Mutex, MutexGuard}, time::Instant};
+use crate::{batt::{self, Batt}, dynfn, gfx::tr, sys::*, win::*}; use std::{collections::{HashMap, HashSet}, io::BufRead, sync::{atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering::Relaxed}, Arc, Mutex, MutexGuard}, time::Instant};
 static ST: Mutex<Option<Stats>> = Mutex::new(None);
 pub struct Lock(MutexGuard<'static, Option<Stats>>);
 impl std::ops::Deref for Lock { type Target = Stats; fn deref(&self) -> &Stats { self.0.as_ref().unwrap() } } impl std::ops::DerefMut for Lock { fn deref_mut(&mut self) -> &mut Stats { self.0.as_mut().unwrap() } }
@@ -79,15 +79,19 @@ pub fn net_rate(v: f32) -> String { d2(net_val(v)) + if BITS.load(Relaxed) { " M
 pub fn net_short(v: f32) -> String { d1(net_val(v)) + "M" }
 
 // 瓦數、核心時脈與風扇由 NVIDIA 驅動程式內附的 nvidia-smi 提供；只在 GPU 頁面開啟時執行，離開就結束
-struct Smi { p: Option<Child>, line: Arc<Mutex<String>> }
+struct Smi { p: H, line: Arc<Mutex<String>> }
 fn smi_exe() -> String { let mut b = [0u16; 300]; unsafe { GetSystemDirectoryW(b.as_mut_ptr(), 300); } from_w(&b) + "\\nvidia-smi.exe" }
 pub static HAS_SMI: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::path::Path::new(&smi_exe()).exists());
 impl Smi {
-    fn new() -> Smi { let line = Arc::new(Mutex::new(String::new())); let mut p = None; if *HAS_SMI { p = Command::new(smi_exe()).args(["-i", "0", "--query-gpu=power.draw,clocks.gr,fan.speed", "--format=csv,noheader,nounits", "-l", "2"]).creation_flags(0x08000000).stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped()).spawn().ok(); }
-        if let Some(o) = p.as_mut().and_then(|p| p.stdout.take()) { let l = line.clone(); std::thread::spawn(move || for x in std::io::BufReader::new(o).lines().map_while(Result::ok) { *l.lock().unwrap() = x; }); for _ in 0..40 { if !line.lock().unwrap().is_empty() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); } } Smi { p, line } }
+    fn new() -> Smi { let line = Arc::new(Mutex::new(String::new())); let mut p = 0;
+        if *HAS_SMI { if let Some((h, out)) = spawn(&format!("\"{}\" -i 0 --query-gpu=power.draw,clocks.gr,fan.speed --format=csv,noheader,nounits -l 2", smi_exe())) { p = h; let l = line.clone(); std::thread::spawn(move || for x in std::io::BufReader::new(out).lines().map_while(Result::ok) { *l.lock().unwrap() = x; }); for _ in 0..40 { if !line.lock().unwrap().is_empty() { break; } std::thread::sleep(std::time::Duration::from_millis(20)); } } } Smi { p, line } }
     fn read(&self, d: &mut Data) { let l = self.line.lock().unwrap(); let a: Vec<Option<f64>> = l.split(',').map(|x| x.trim().parse().ok()).collect(); if a.len() < 3 { return; } d.watt = a[0].unwrap_or(0.0); d.clock = a[1].unwrap_or(0.0); d.fan = a[2]; }
 }
-impl Drop for Smi { fn drop(&mut self) { if let Some(p) = &mut self.p { let _ = p.kill(); let _ = p.wait(); } } }
+impl Drop for Smi { fn drop(&mut self) { if self.p != 0 { unsafe { TerminateProcess(self.p, 0); CloseHandle(self.p); } } } }
+// 在背景執行程式並讀取輸出，不開視窗
+fn spawn(cmd: &str) -> Option<(H, std::fs::File)> { use std::os::windows::io::FromRawHandle; unsafe {
+    let (mut r, mut o) = (0, 0); if CreatePipe(&mut r, &mut o, &[24usize, 0, 1], 0) == 0 { return None; } SetHandleInformation(r, 1, 0);
+    let mut si = [0usize; 13]; si[0] = 104; si[7] = 0x100 << 32; si[11] = o as usize; let mut pi = [0isize; 3]; let ok = CreateProcessW(std::ptr::null(), w(cmd).as_mut_ptr(), 0, 0, 1, 0x08000000, 0, 0, si.as_mut_ptr(), pi.as_mut_ptr()); CloseHandle(o); let f = std::fs::File::from_raw_handle(r as *mut _); if ok == 0 { return None; } CloseHandle(pi[1]); Some((pi[0], f)) } }
 
 #[derive(Clone, Default)] pub struct Proc { pub name: String, pub pid: u32, pub cpu: f64, pub mem: f64, pub vram: f64 }
 impl Data { pub fn hide(&mut self, n: &str) { for l in [&mut self.cpu, &mut self.mem, &mut self.vram] { l.retain(|p| p.name != n); } } }

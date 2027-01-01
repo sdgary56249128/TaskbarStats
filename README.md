@@ -14,7 +14,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 ## 使用
 
-執行 `TaskbarStats.exe`。左鍵點圓環開啟該項目的頁面，右鍵開啟設定（可切換 MB/s 與 Mbps），中鍵開啟總覽，滑鼠停留則顯示簡短數值。圓環預設固定在通知區旁，需要移動時在右鍵選單開啟「拖曳移動圓環」。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
+執行 `TaskbarStats.exe`。左鍵點圓環開啟該項目的頁面，右鍵開啟設定（可切換 MB/s 與 Mbps），中鍵開啟總覽，滑鼠停留則顯示簡短數值。圓環預設固定在通知區旁，需要移動時在右鍵選單的「更多設定」開啟「拖曳移動圓環」。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
 
 程式沒有數位簽章，首次執行時 Windows SmartScreen 或防毒軟體可能提出警告。不放心可自行閱讀原始碼並建置。
 
@@ -69,7 +69,7 @@ A performance widget for the Windows 11 taskbar. Rings show network speed, CPU, 
 
 Single executable. No installer, driver or administrator rights. The only network connection is one check for a new version on GitHub at startup; it sends no system information and can be turned off in the menu.
 
-**Use:** run `TaskbarStats.exe`. Left-click a ring to open its page, right-click opens settings (including MB/s or Mbps), middle-click opens the overview, and hovering shows brief values. The rings stay beside the notification area; turn on "Drag to move rings" in the menu to move them. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
+**Use:** run `TaskbarStats.exe`. Left-click a ring to open its page, right-click opens settings (including MB/s or Mbps), middle-click opens the overview, and hovering shows brief values. The rings stay beside the notification area; turn on "Drag to move rings" under "More settings" to move them. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
 
 **Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; the whole panel or only selected components can be pinned on any display; rings are embedded in the taskbar and move with it; ending a process from the lists; graphs for 3 minutes, 1 hour and 24 hours; battery level of Bluetooth devices, Xbox controllers, Logitech receiver devices and laptops; adjustable alerts for heat, low disk space, VRAM, device battery and power outages; optional customizable hotkey (Win + Alt + S by default; keys are read only inside the menu window while you set it); CPU, RAM and VRAM rankings on the overview; opacity and click-through for pinned panels; light and dark taskbars; update notifications; Traditional Chinese and English.
 
