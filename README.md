@@ -14,25 +14,27 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 ## 使用
 
-執行 `TaskbarStats.exe`。左鍵展開面板，點網速圓環切換 MB/s 與 Mbps，右鍵開啟設定，中鍵切換精簡／完整樣式，左右拖曳可調整位置。
+執行 `TaskbarStats.exe`。左鍵展開面板，點網速圓環切換 MB/s 與 Mbps，右鍵開啟設定，中鍵切換精簡／完整樣式，左右拖曳可調整位置。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
 
 程式沒有數位簽章，首次執行時 Windows SmartScreen 或防毒軟體可能提出警告。不放心可自行閱讀原始碼並建置。
 
 ## 功能
 
 - CPU、GPU、RAM、網路、磁碟、UPS、USB 的詳細頁面
-- 面板可釘選成獨立視窗，放在任何螢幕並記住位置，可同時釘選多個
+- 可釘選整塊面板或只選其中幾個元件（CPU、GPU、RAM、網路、磁碟、UPS、USB、排行），成為獨立視窗，放在任何螢幕並記住位置，可同時釘選多個
 - 排行中點選程式可結束處理程序（需二次確認，系統必要程序不提供）
 - 警示通知：GPU 或磁碟過熱、磁碟空間不足、市電中斷、UPS 負載過高或電量偏低
 - 繁體中文與英文介面，預設依系統語言
 - 有新版本時通知，點擊開啟下載頁，不會自動下載或安裝
+- 圓環嵌在工具列內，隨工具列一起移動與隱藏
+- 速度固定以 MB/s（或 Mbps）顯示
 - 依各螢幕縮放比例調整大小；工具列空間不足時自動縮短
 
 ## 建置
 
 以 Rust 撰寫，沒有使用任何第三方套件。安裝 [Rust](https://rustup.rs)（`x86_64-pc-windows-gnu` 工具鏈，不需要 Visual Studio）後執行 `build.cmd`。
 
-版號為「年.月.日.當天第幾版」，定義在原始碼的 `Program.Ver`。
+版號為「年.月.日.當天第幾版」，定義在 `src/main.rs` 的 `VER`。
 
 ## 限制
 
@@ -61,9 +63,9 @@ A performance widget for the Windows 11 taskbar. Rings show network speed, CPU, 
 
 Single executable. No installer, driver or administrator rights. The only network connection is one check for a new version on GitHub at startup; it sends no system information and can be turned off in the menu.
 
-**Use:** run `TaskbarStats.exe`. Left-click opens the panel, clicking the network ring switches between MB/s and Mbps, right-click opens settings, middle-click switches between compact and full view, and dragging moves the widget. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
+**Use:** run `TaskbarStats.exe`. Left-click opens the panel, clicking the network ring switches between MB/s and Mbps, right-click opens settings, middle-click switches between compact and full view, and dragging moves the widget. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
 
-**Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; panels that can be pinned on any display; ending a process from the lists; alerts for heat, low disk space and power outages; update notifications; Traditional Chinese and English.
+**Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; the whole panel or only selected components can be pinned on any display; rings are embedded in the taskbar and move with it; ending a process from the lists; alerts for heat, low disk space and power outages; update notifications; Traditional Chinese and English.
 
 **Build:** written in Rust with no third-party crates. Install [Rust](https://rustup.rs) (the `x86_64-pc-windows-gnu` toolchain, no Visual Studio needed) and run `build.cmd`.
 

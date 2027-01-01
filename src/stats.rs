@@ -55,12 +55,15 @@ impl Stats {
 }
 pub fn scan_space() { let m = space(); for d in &mut st().disks { let (l, t, u) = m.get(&d.num).cloned().unwrap_or_default(); d.letters = l; d.total = t; d.used = u; } }
 pub fn scan_temps(v: Vec<i32>) { let t: Vec<_> = v.iter().map(|&n| (n, temp(n))).collect(); let mut s = st(); for (n, t) in t { if let Some(d) = s.disks.iter_mut().find(|d| d.num == n) { d.temp = t; } } }
-pub fn rate(b: f64) -> String { if b < 1024000.0 { format!("{:.0} KB/s", b / 1024.0) } else if b < 104857600.0 { format!("{:.1} MB/s", b / 1048576.0) } else { format!("{:.0} MB/s", b / 1048576.0) } }
+// 速度固定以 MB/s 顯示，不自動換成 KB，數字才能直接比較
+fn d2(v: f64) -> String { if v < 9.995 { format!("{v:.2}") } else if v < 99.95 { format!("{v:.1}") } else { format!("{v:.0}") } }
+pub fn rate(b: f64) -> String { d2(b / 1048576.0) + " MB/s" }
 // 網速單位：MB/s（位元組）或 Mbps（位元，1 MB/s = 8 Mbps）
 pub static BITS: AtomicBool = AtomicBool::new(false);
 fn d1(v: f64) -> String { if v < 9.95 { format!("{v:.1}") } else { format!("{v:.0}") } }
-pub fn net_rate(v: f32) -> String { let v = v as f64; if !BITS.load(Relaxed) { return rate(v); } let v = v * 8.0 / 1000.0; if v < 999.5 { format!("{v:.0} Kbps") } else if v < 999500.0 { d1(v / 1000.0) + " Mbps" } else { format!("{:.2} Gbps", v / 1e6) } }
-pub fn net_short(v: f32) -> String { let bits = BITS.load(Relaxed); let (k, b) = if bits { (1000.0, "b") } else { (1024.0, "") }; let mut v = if bits { v as f64 * 8.0 / 1000.0 } else { v as f64 / 1024.0 }; if v < 999.5 { return format!("{v:.0}K{b}"); } v /= k; if v < 999.5 { return format!("{}M{b}", d1(v)); } format!("{:.1}G{b}", v / k) }
+fn net_val(v: f32) -> f64 { if BITS.load(Relaxed) { v as f64 * 8.0 / 1e6 } else { v as f64 / 1048576.0 } }
+pub fn net_rate(v: f32) -> String { d2(net_val(v)) + if BITS.load(Relaxed) { " Mbps" } else { " MB/s" } }
+pub fn net_short(v: f32) -> String { d1(net_val(v)) + "M" }
 
 // 瓦數、核心時脈與風扇由 NVIDIA 驅動程式內附的 nvidia-smi 提供；只在 GPU 頁面開啟時執行，離開就結束
 struct Smi { p: Option<Child>, line: Arc<Mutex<String>> }

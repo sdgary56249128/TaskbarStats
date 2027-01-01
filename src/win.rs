@@ -30,7 +30,7 @@ pub type HookFn = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32);
     pub fn GetMessageW(m: *mut Msg, h: H, a: u32, b: u32) -> i32; pub fn DispatchMessageW(m: *const Msg) -> isize; pub fn PostMessageW(h: H, m: u32, w: usize, l: isize) -> i32; pub fn PostQuitMessage(c: i32);
     pub fn BeginPaint(h: H, p: *mut Paint) -> H; pub fn EndPaint(h: H, p: *const Paint) -> i32; pub fn InvalidateRect(h: H, r: *const Rect, e: i32) -> i32; pub fn SetTimer(h: H, id: usize, ms: u32, f: usize) -> usize; pub fn KillTimer(h: H, id: usize) -> i32;
     pub fn PrivateExtractIconsW(f: *const u16, i: i32, w: i32, h: i32, o: *mut H, id: *mut u32, n: u32, fl: u32) -> u32; pub fn DrawIconEx(d: H, x: i32, y: i32, i: H, w: i32, h: i32, s: u32, b: H, f: u32) -> i32; pub fn DestroyIcon(i: H) -> i32;
-    pub fn GetCursorPos(p: *mut Pt) -> i32; pub fn SetCapture(h: H) -> H; pub fn ReleaseCapture() -> i32; pub fn LoadCursorW(i: H, n: usize) -> H; pub fn LoadIconW(i: H, n: usize) -> H; pub fn SetCursor(c: H) -> H; pub fn TrackMouseEvent(t: *mut Track) -> i32;
+    pub fn IsWindow(h: H) -> i32; pub fn GetParent(h: H) -> H; pub fn GetWindow(h: H, c: u32) -> H; pub fn GetCursorPos(p: *mut Pt) -> i32; pub fn SetCapture(h: H) -> H; pub fn ReleaseCapture() -> i32; pub fn LoadCursorW(i: H, n: usize) -> H; pub fn LoadIconW(i: H, n: usize) -> H; pub fn SetCursor(c: H) -> H; pub fn TrackMouseEvent(t: *mut Track) -> i32;
 }
 #[link(name = "tb_gdi32")] extern "system" {
     pub fn CreateCompatibleDC(d: H) -> H; pub fn DeleteDC(d: H) -> i32; pub fn SelectObject(d: H, o: H) -> H; pub fn DeleteObject(o: H) -> i32; pub fn BitBlt(d: H, x: i32, y: i32, w: i32, h: i32, s: H, sx: i32, sy: i32, rop: u32) -> i32; pub fn GdiFlush() -> i32;
