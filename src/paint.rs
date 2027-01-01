@@ -2,7 +2,7 @@
 use crate::{gfx::*, stats::*, sys::*, win::*}; use std::sync::atomic::Ordering::Relaxed;
 pub const W: f32 = 368.0; const P: f32 = 12.0; const CW: f32 = W - 2.0 * P;   // 面板寬、外距、卡片寬
 pub const BG: u32 = 0xFF18181B; const OVER: u32 = al(40, WHITE); const TRACK: u32 = al(38, WHITE);
-#[derive(Clone, PartialEq, Debug)] pub enum Hit { Go(Page), Back, Unit, Pin, End(String), No, Yes }
+#[derive(Clone, PartialEq, Debug)] pub enum Hit { Go(Page), Back, Pin, End(String), No, Yes }
 pub struct Painter<'a> { pub g: &'a G, pub s: f32, pub st: &'a Stats, pub d: &'a Data, pub hits: Vec<(RF, Hit)>, pub hover: Option<&'a Hit>, pub pinned: bool, pub ask: Option<&'a str>, pub askn: usize, pub note: Option<&'a str>, pub h: f32, pub y: f32, pub parts: u8 }
 pub fn icon_px(s: f32) -> i32 { (16.0 * s).round() as i32 }
 // 總覽的元件；釘選時可只選其中幾個
@@ -13,11 +13,11 @@ type Place = (u8, f32, f32, f32);   // 元件、x、y、寬
 fn plan(st: &Stats, parts: u8) -> (Vec<Place>, f32, f32) {   // 各元件的位置，以及面板的寬與高
     let full = parts == ALL; let has = |k: u8| parts >> k & 1 == 1 && (!full || part_ok(st, k)); let tw = (CW - 8.0) / 2.0; let narrow = [0, 1, 2, 3, 5, 6].iter().filter(|k| has(**k)).count() == 1 && !has(4) && !has(7); let (mut v, mut y) = (vec![], if full { 44.0 } else { P });
     let row = |v: &mut Vec<Place>, y: &mut f32, ks: &[u8], h: f32| { let l: Vec<u8> = ks.iter().copied().filter(|k| has(*k)).collect(); for (i, k) in l.iter().enumerate() { let (right, lone) = (i % 2 == 1, i % 2 == 0 && i + 1 == l.len()); v.push((*k, if right { P + tw + 8.0 } else { P }, *y, if lone && !narrow { CW } else { tw })); if right || lone { *y += h + 8.0; } } };
-    row(&mut v, &mut y, &[0, 1, 2, 3], 112.0); if has(4) { v.push((4, P, y, CW)); y += 48.0 + 21.0 * st.disks.len() as f32; } row(&mut v, &mut y, &[5, 6], 52.0); if has(7) { v.push((7, P, y, CW)); y += 41.0 + 5.0 * ROW + 8.0; } (v, if narrow { tw + 2.0 * P } else { W }, y - 8.0 + P)
+    row(&mut v, &mut y, &[0, 1, 2, 3], TILE); if has(4) { v.push((4, P, y, CW)); y += 48.0 + 21.0 * st.disks.len() as f32; } row(&mut v, &mut y, &[5, 6], 52.0); if has(7) { v.push((7, P, y, CW)); y += 41.0 + 5.0 * ROW + 8.0; } (v, if narrow { tw + 2.0 * P } else { W }, y - 8.0 + P)
 }
 pub fn size(st: &Stats, parts: u8) -> (f32, f32) { let p = plan(st, parts); (p.1, p.2) }
 pub fn home_h(st: &Stats) -> f32 { size(st, ALL).1 }   // 每一頁高度相同，視窗不必改變大小
-const ROW: f32 = 22.0; const IDLE: f64 = 5243.0;   // 排行列高；低於 0.005 MB/s 視為閒置
+const TILE: f32 = 120.0; const ROW: f32 = 22.0; const IDLE: f64 = 5243.0;   // 排行列高；低於 0.005 MB/s 視為閒置
 fn gb(b: f64) -> String { if b >= 1e12 { format!("{:.2} TB", b / 1099511627776.0) } else if b >= 107374182400.0 { format!("{:.0} GB", b / 1073741824.0) } else if b >= 1048576000.0 { format!("{:.1} GB", b / 1073741824.0) } else { format!("{:.0} MB", b / 1048576.0) } }
 fn hot(v: f64, c: u32) -> u32 { if v >= 90.0 { RED } else { c } }
 fn peak(min: f32, h: &[&Hist]) -> f32 { h.iter().fold(min, |m, a| m.max(a.max() * 1.1)) }
@@ -53,11 +53,11 @@ impl Painter<'_> {
         if fill { self.g.fill(&p.area(pts[n - 1].x, pts[0].x, (y + h) * s), &Brush::grad(0.0, y * s - 1.0, 10.0, h * s + 2.0, al(120, c), al(6, c), 90.0)); } self.g.stroke(&p, &Pen::new(c, 1.6 * s).caps(false)); if dot { self.g.dot(c, pts[n - 1].x, pts[n - 1].y, 2.2 * s); }
     }
     fn base(&self, x: f32, y: f32, w: f32, h: f32) { let s = self.s; let p = Pen::new(al(30, WHITE), 1.0); for q in [y + h, y + h / 2.0] { self.g.line(&p, x * s, q * s, (x + w) * s, q * s); } }
-    // 總覽方格：圖示、名稱、大數字、補充資訊，底部為貼齊卡片邊緣的走勢圖
+    // 總覽方格：圖示、名稱、大數字、補充資訊，底部為走勢圖，四周留白
     fn tile(&mut self, p: Page, x: f32, w: f32, ic: u32, name: &str, right: &str, sub: &str, h: &Hist, c: u32) { let y = self.y; let v = h.last() as f64; self.tile_back(p, x, w, h, 100.0, c, None); self.chip(ic, c, x + 12.0, y + 11.0); self.t(name, 12.0, false, DIM, x + 41.0, y + 14.0);
         self.num(&format!("{v:.0}%"), 25.0, if p == Page::Gpu { INK } else { hot(v, INK) }, x + 11.0, y + 35.0); self.r(right, 11.0, false, if p == Page::Gpu && self.st.card.temp >= 85 { RED } else { DIM }, x + w - 13.0, y + 50.0); self.t(&self.cut(sub, 11.0, w - 24.0), 11.0, false, DIM, x + 13.0, y + 67.0); }
-    fn tile_back(&mut self, p: Page, x: f32, w: f32, h: &Hist, max: f32, c: u32, h2: Option<(&Hist, u32)>) { let (k, y, s) = (Hit::Go(p), self.y, self.s); let ov = self.over(&k); self.pane(112.0, ov, x, w); self.hit(x, y, w, 112.0, k);
-        self.g.clip(&Path::round((x + 1.0) * s, (y + 1.0) * s, (w - 2.0) * s, 110.0 * s, 2.0 * (BIG - 1.0) * s), || { self.line(x, y + 84.0, w, 27.0, h, max, c, true, false); if let Some((h, c)) = h2 { self.line(x, y + 84.0, w, 27.0, h, max, c, false, false); } }); self.arrow(ov, x + w - 16.0, y + 22.0); }
+    fn tile_back(&mut self, p: Page, x: f32, w: f32, h: &Hist, max: f32, c: u32, h2: Option<(&Hist, u32)>) { let (k, y) = (Hit::Go(p), self.y); let ov = self.over(&k); self.pane(TILE, ov, x, w); self.hit(x, y, w, TILE, k);
+        let (gx, gy, gw, gh) = (x + 14.0, y + 86.0, w - 28.0, 22.0); self.line(gx, gy, gw, gh, h, max, c, true, false); if let Some((h, c)) = h2 { self.line(gx, gy, gw, gh, h, max, c, false, false); } self.arrow(ov, x + w - 16.0, y + 22.0); }
     pub fn page(&mut self, p: Page) { match p { Page::Home => self.home(), Page::Cpu => self.cpu(), Page::Gpu => self.gpu(), Page::Ram => self.ram(), Page::Net => self.net(), Page::Disk => self.dsk(), Page::Ups => self.ups(), Page::Usb => self.usb() } }
     // 共用標題列：返回、標題、說明、釘選
     fn head(&mut self, name: &str, sub: &str, back: bool) { let mut x = P + 4.0; if back { self.hit(P, 8.0, 150.0, 28.0, Hit::Back); if self.over(&Hit::Back) { self.bx(P, 8.0, 34.0 + self.wd(name, 15.0, true), 28.0, SMALL, OVER); } self.icon(0xE76B, 11.0, INK, x + 8.0, 22.0); x += 22.0; }
@@ -112,8 +112,8 @@ impl Painter<'_> {
         self.facts(&[(tr("可用", "Available"), format!("{:.1} GB", st.ram_total - st.ram_used)), (tr("快取", "Cached"), pg(d.perf.cache)), (tr("已認可", "Committed"), pg(d.perf.commit)), (tr("認可上限", "Commit limit"), pg(d.perf.limit))]); self.list(tr("RAM 使用量排行", "Top RAM"), &d.mem, 0, |a| gb(a.mem), |a| a.mem, PURPLE);
     }
     fn net(&mut self) {
-        let st = self.st; self.head(tr("網路", "Network"), if st.nic_name.is_empty() { tr("未連線", "Not connected") } else { &st.nic_name }, true); let gh = (self.h - P - 44.0 - 132.0) / 2.0 - 74.0; self.hit(P, self.y, CW, 2.0 * gh + 140.0, Hit::Unit);   // 兩張圖平分剩餘高度；點圖表切換單位
-        self.big(&format!("↓ {}", net_rate(st.down.last())), TEAL, tr("下載・點擊切換單位", "Download · click to switch unit"), &st.down, peak(102400.0, &[&st.down]), gh, None); self.big(&format!("↑ {}", net_rate(st.up.last())), ORANGE, tr("上傳", "Upload"), &st.up, peak(102400.0, &[&st.up]), gh, None);
+        let st = self.st; self.head(tr("網路", "Network"), if st.nic_name.is_empty() { tr("未連線", "Not connected") } else { &st.nic_name }, true); let gh = (self.h - P - 44.0 - 132.0) / 2.0 - 74.0;   // 兩張圖平分剩餘高度
+        self.big(&format!("↓ {}", net_rate(st.down.last())), TEAL, tr("下載", "Download"), &st.down, peak(102400.0, &[&st.down]), gh, None); self.big(&format!("↑ {}", net_rate(st.up.last())), ORANGE, tr("上傳", "Upload"), &st.up, peak(102400.0, &[&st.up]), gh, None);
         self.facts(&[(tr("累計下載", "Downloaded"), gb(st.down_sum)), (tr("累計上傳", "Uploaded"), gb(st.up_sum)), (tr("連線速度", "Link speed"), st.nic_speed.clone()), (tr("區域 IP 位址", "Local IP"), st.nic_ip.clone()), (tr("下載峰值（3 分鐘）", "Peak download (3 min)"), net_rate(st.down.max())), (tr("上傳峰值（3 分鐘）", "Peak upload (3 min)"), net_rate(st.up.max()))]);
     }
     fn ups(&mut self) {

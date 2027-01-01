@@ -14,7 +14,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 ## 使用
 
-執行 `TaskbarStats.exe`。左鍵展開面板，點網速圓環切換 MB/s 與 Mbps，右鍵開啟設定，中鍵切換精簡／完整樣式，左右拖曳可調整位置。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
+執行 `TaskbarStats.exe`。左鍵展開面板，右鍵開啟設定（可切換 MB/s 與 Mbps），中鍵切換精簡／完整樣式，左右拖曳可調整位置。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
 
 程式沒有數位簽章，首次執行時 Windows SmartScreen 或防毒軟體可能提出警告。不放心可自行閱讀原始碼並建置。
 
@@ -26,7 +26,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 - 警示通知：GPU 或磁碟過熱、磁碟空間不足、市電中斷、UPS 負載過高或電量偏低
 - 繁體中文與英文介面，預設依系統語言
 - 有新版本時通知，點擊開啟下載頁，不會自動下載或安裝
-- 圓環嵌在工具列內，隨工具列一起移動與隱藏
+- 圓環嵌在工具列內，隨工具列一起移動與隱藏；面板也會在工具列自動隱藏且游標離開後收起
 - 速度固定以 MB/s（或 Mbps）顯示
 - 依各螢幕縮放比例調整大小；工具列空間不足時自動縮短
 
@@ -63,7 +63,7 @@ A performance widget for the Windows 11 taskbar. Rings show network speed, CPU, 
 
 Single executable. No installer, driver or administrator rights. The only network connection is one check for a new version on GitHub at startup; it sends no system information and can be turned off in the menu.
 
-**Use:** run `TaskbarStats.exe`. Left-click opens the panel, clicking the network ring switches between MB/s and Mbps, right-click opens settings, middle-click switches between compact and full view, and dragging moves the widget. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
+**Use:** run `TaskbarStats.exe`. Left-click opens the panel, right-click opens settings (including MB/s or Mbps), middle-click switches between compact and full view, and dragging moves the widget. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
 
 **Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; the whole panel or only selected components can be pinned on any display; rings are embedded in the taskbar and move with it; ending a process from the lists; alerts for heat, low disk space and power outages; update notifications; Traditional Chinese and English.
 
