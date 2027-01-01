@@ -8,7 +8,7 @@ type P = usize;
     fn GdiplusStartup(t: *mut usize, i: *const [usize; 3], o: usize) -> i32; fn GdipCreateBitmapFromScan0(w: i32, h: i32, st: i32, f: i32, b: *mut u8, o: *mut P) -> i32; fn GdipGetImageGraphicsContext(i: P, g: *mut P) -> i32; fn GdipDeleteGraphics(g: P) -> i32; fn GdipDisposeImage(i: P) -> i32;
     fn GdipGraphicsClear(g: P, c: u32) -> i32; fn GdipSetSmoothingMode(g: P, m: i32) -> i32; fn GdipSetTextRenderingHint(g: P, m: i32) -> i32;
     fn GdipCreateSolidFill(c: u32, b: *mut P) -> i32; fn GdipDeleteBrush(b: P) -> i32; fn GdipCreateLineBrushFromRectWithAngle(r: *const RF, a: u32, b: u32, an: f32, sc: i32, w: i32, o: *mut P) -> i32;
-    fn GdipCreatePen1(c: u32, w: f32, u: i32, p: *mut P) -> i32; fn GdipDeletePen(p: P) -> i32; fn GdipSetPenStartCap(p: P, c: i32) -> i32; fn GdipSetPenEndCap(p: P, c: i32) -> i32; fn GdipSetPenLineJoin(p: P, c: i32) -> i32;
+    fn GdipSetPenDashStyle(p: P, d: i32) -> i32; fn GdipCreatePen1(c: u32, w: f32, u: i32, p: *mut P) -> i32; fn GdipDeletePen(p: P) -> i32; fn GdipSetPenStartCap(p: P, c: i32) -> i32; fn GdipSetPenEndCap(p: P, c: i32) -> i32; fn GdipSetPenLineJoin(p: P, c: i32) -> i32;
     fn GdipDrawImageRectI(g: P, i: P, x: i32, y: i32, w: i32, h: i32) -> i32; fn GdipDrawArc(g: P, p: P, x: f32, y: f32, w: f32, h: f32, a: f32, s: f32) -> i32; fn GdipFillEllipse(g: P, b: P, x: f32, y: f32, w: f32, h: f32) -> i32; fn GdipDrawLine(g: P, p: P, a: f32, b: f32, c: f32, d: f32) -> i32; fn GdipFillPath(g: P, b: P, p: P) -> i32; fn GdipDrawPath(g: P, pen: P, p: P) -> i32;
     fn GdipCreatePath(m: i32, p: *mut P) -> i32; fn GdipDeletePath(p: P) -> i32; fn GdipClonePath(p: P, o: *mut P) -> i32; fn GdipAddPathArc(p: P, x: f32, y: f32, w: f32, h: f32, a: f32, s: f32) -> i32; fn GdipAddPathBezier(p: P, a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, g: f32, h: f32) -> i32; fn GdipAddPathLine(p: P, a: f32, b: f32, c: f32, d: f32) -> i32; fn GdipClosePathFigure(p: P) -> i32;
     fn GdipCreateFontFamilyFromName(n: *const u16, c: P, f: *mut P) -> i32; fn GdipGetGenericFontFamilySansSerif(f: *mut P) -> i32; fn GdipCreateFont(f: P, em: f32, st: i32, u: i32, o: *mut P) -> i32; fn GdipStringFormatGetGenericTypographic(f: *mut P) -> i32;
@@ -16,6 +16,7 @@ type P = usize;
 }
 // 低飽和色；ACCENT 為開關與選取底色
 pub const BLUE: u32 = 0xFF84B0E6; pub const GREEN: u32 = 0xFF88C8A0; pub const PURPLE: u32 = 0xFFB4A4DE; pub const ORANGE: u32 = 0xFFE6B886; pub const TEAL: u32 = 0xFF82C4CA; pub const RED: u32 = 0xFFEE807A; pub const ACCENT: u32 = 0xFF3F74B5; pub const DANGER: u32 = 0xFFC42B1C;
+const NEAR: u32 = 120; const FAR: u32 = 105;   // 兩層文字陰影的最深程度
 pub const INK: u32 = 0xFFF6F6F8; pub const DIM: u32 = 0xFFE4E4EA; pub const FAINT: u32 = 0xFFDADAE0; pub const WHITE: u32 = 0xFFFFFFFF;
 pub const BIG: f32 = 12.0; pub const SMALL: f32 = 6.0;   // 圓角：卡片 12，列與小圖示底 6；視窗外框由系統繪製
 pub const fn al(a: u32, c: u32) -> u32 { a << 24 | c & 0xFFFFFF }
@@ -34,7 +35,7 @@ impl Path {
 pub struct Brush(P); impl Drop for Brush { fn drop(&mut self) { unsafe { GdipDeleteBrush(self.0); } } }
 impl Brush { pub fn solid(c: u32) -> Brush { let mut b = 0; unsafe { GdipCreateSolidFill(c, &mut b); } Brush(b) } pub fn grad(x: f32, y: f32, w: f32, h: f32, a: u32, b: u32, ang: f32) -> Brush { let mut o = 0; unsafe { GdipCreateLineBrushFromRectWithAngle(&RF { x, y, w, h }, a, b, ang, 0, 0, &mut o); } Brush(o) } }
 pub struct Pen(P); impl Drop for Pen { fn drop(&mut self) { unsafe { GdipDeletePen(self.0); } } }
-impl Pen { pub fn new(c: u32, w: f32) -> Pen { let mut p = 0; unsafe { GdipCreatePen1(c, w, 0, &mut p); } Pen(p) } pub fn caps(self, end: bool) -> Pen { unsafe { GdipSetPenStartCap(self.0, 2); GdipSetPenLineJoin(self.0, 2); if end { GdipSetPenEndCap(self.0, 2); } } self } }
+impl Pen { pub fn dash(self) -> Pen { unsafe { GdipSetPenDashStyle(self.0, 1); } self } pub fn new(c: u32, w: f32) -> Pen { let mut p = 0; unsafe { GdipCreatePen1(c, w, 0, &mut p); } Pen(p) } pub fn caps(self, end: bool) -> Pen { unsafe { GdipSetPenStartCap(self.0, 2); GdipSetPenLineJoin(self.0, 2); if end { GdipSetPenEndCap(self.0, 2); } } self } }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)] pub enum Face { Zh, ZhB, En, Semi, Icon }
 pub fn face(bold: bool) -> Face { match (EN.load(Relaxed), bold) { (false, false) => Face::Zh, (false, true) => Face::ZhB, (true, false) => Face::En, (true, true) => Face::Semi } }
@@ -65,7 +66,19 @@ impl Layer {
     pub fn zero(&self) { self.fill(0); }
     pub fn fill(&self, v: u8) { unsafe { GdiFlush(); std::ptr::write_bytes(self.bits, v, (self.w * self.h * 4) as usize); } }
     pub fn pixels(&self) -> Vec<u32> { unsafe { GdiFlush(); std::slice::from_raw_parts(self.bits as *const u32, (self.w * self.h) as usize).to_vec() } }
+    // 只貼上來源的一塊範圍
+    pub fn part(&self, src: &Layer, from: Rect, x: i32, y: i32, a: f32) { let r = Rect { l: from.l.max(0), t: from.t.max(0), r: from.r.min(src.w), b: from.b.min(src.h) }; if a <= 0.0 || r.w() <= 0 || r.h() <= 0 { return; } let b = Blend { op: 0, flags: 0, alpha: (255.0 * a.min(1.0)) as u8, format: 1 }; unsafe { AlphaBlend(self.dc, x + r.l - from.l, y + r.t - from.t, r.w(), r.h(), src.dc, r.l, r.t, r.w(), r.h(), b); } }
+    // 兩張同大小的圖按比例混合；相同的部分不會變淡
+    pub fn mix(&self, a: &Layer, b: &Layer, q: f32) { unsafe { GdiFlush(); } let n = (self.w * self.h) as usize; let q = (q.clamp(0.0, 1.0) * 256.0) as u32; let p = 256 - q; let (o, a, b) = unsafe { (std::slice::from_raw_parts_mut(self.bits as *mut u32, n), std::slice::from_raw_parts(a.bits as *const u32, n), std::slice::from_raw_parts(b.bits as *const u32, n)) };
+        for ((o, a), b) in o.iter_mut().zip(a).zip(b) { *o = if a == b { *a } else { (((a & 0xFF00FF) * p + (b & 0xFF00FF) * q) >> 8 & 0xFF00FF) | ((a >> 8 & 0xFF00FF) * p + (b >> 8 & 0xFF00FF) * q) & 0xFF00FF00 }; } }
     pub fn put(&self, src: &Layer, x: i32, a: f32) { if a <= 0.0 { return; } let b = Blend { op: 0, flags: 0, alpha: (255.0 * a.min(1.0)) as u8, format: 1 }; unsafe { AlphaBlend(self.dc, x, 0, src.w, src.h, src.dc, 0, 0, src.w, src.h, b); } }
+    // 透明樣式：在文字與圖表後面加上柔和的陰影，桌布較亮時也看得清楚
+    // 透明樣式的文字陰影：緊貼筆畫、略往下的細陰影，加上一層大範圍的柔和暗暈
+    pub fn shadow(&self, s: f32, lite: bool) { let tint = if lite { 0x01010101 } else { 0x01000000 };   // 深色字配白色暗暈
+        unsafe { GdiFlush(); } let (w, h) = (self.w, self.h); let px = unsafe { std::slice::from_raw_parts_mut(self.bits as *mut u32, (w * h) as usize) }; let src: Vec<u32> = px.iter().map(|p| (p >> 24) << 8).collect();
+        let blur = |r: i32| { let mut a = src.clone(); for (n, m, dn, dm) in [(h, w, w, 1), (w, h, 1, w), (h, w, w, 1), (w, h, 1, w)] { let mut line = vec![0u32; m as usize]; for i in 0..n { let at = |j: i32| (i * dn + j * dm) as usize; let mut sum: u32 = (0..r.min(m)).map(|j| a[at(j)]).sum(); for j in 0..m { if j + r < m { sum += a[at(j + r)]; } if j > r { sum -= a[at(j - r - 1)]; } line[j as usize] = sum / (2 * r + 1) as u32; } for j in 0..m { a[at(j)] = line[j as usize]; } } } a };
+        let (near, far) = (blur((0.5 * s).round().max(1.0) as i32), blur((5.0 * s) as i32)); let down = (0.75 * s).round().max(1.0) as i32 * w; let t = |v: u32, gain: u32, top: u32| ((v * gain) >> 11).min(255) * top / 255;
+        for (i, p) in px.iter_mut().enumerate() { let n = if i as i32 >= down { near[i - down as usize] } else { 0 }; let (n, f) = (t(n, 10, NEAR), t(far[i], 20, FAR)); let a = n + f * (255 - n) / 255; *p += a * (255 - (*p >> 24)) / 255 * tint; } }
     pub fn show(&self, dc: H) { unsafe { BitBlt(dc, 0, 0, self.w, self.h, self.dc, 0, 0, 0xCC0020); } }
     pub fn to_window(&self, h: H) { unsafe { let d = GetDC(h); self.show(d); ReleaseDC(h, d); } }
 }
@@ -84,3 +97,5 @@ pub fn shift(t: f32) -> f32 { let (mut a, mut b) = (0.0f32, 1.0f32); for _ in 0.
 pub fn cross(t: f32, ms: u32) -> (f32, f32) { let x = t * ms as f32; ((1.0 - x / FADE).max(0.0), ((x - FADE / 2.0) / FADE).clamp(0.0, 1.0)) }
 // 系統關閉「動畫效果」時直接顯示結果
 pub fn run(ms: u32, mut f: impl FnMut(f32)) { let mut on = 1i32; unsafe { SystemParametersInfoW(0x1042, 0, &mut on as *mut i32 as *mut _, 0); } if on == 0 { return f(1.0); } let t0 = std::time::Instant::now(); loop { unsafe { DwmFlush(); } let t = (t0.elapsed().as_millis() as f32 / ms as f32).min(1.0); f(t); if t >= 1.0 { break; } } }
+// 螢幕上某個範圍的平均亮度（0～255）；只縮成 8×8 的色塊計算，不保留畫面
+pub fn bright(r: Rect) -> u32 { let l = Layer::new(8, 8); unsafe { let d = GetDC(0); SetStretchBltMode(l.dc, 4); StretchBlt(l.dc, 0, 0, 8, 8, d, r.l, r.t, r.w(), r.h(), 0xCC0020); ReleaseDC(0, d); GdiFlush(); let px = std::slice::from_raw_parts(l.bits as *const u32, 64); px.iter().map(|p| ((p >> 16 & 255) * 54 + (p >> 8 & 255) * 183 + (p & 255) * 19) >> 8).sum::<u32>() / 64 } }

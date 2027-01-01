@@ -3,7 +3,7 @@
 pub type H = isize;
 #[repr(C)] #[derive(Clone, Copy, Default, Debug, PartialEq)] pub struct Rect { pub l: i32, pub t: i32, pub r: i32, pub b: i32 }
 impl Rect { pub fn w(&self) -> i32 { self.r - self.l } pub fn h(&self) -> i32 { self.b - self.t } pub fn has(&self, x: i32, y: i32) -> bool { x >= self.l && x < self.r && y >= self.t && y < self.b } }
-#[repr(C)] #[derive(Clone, Copy, Default)] pub struct Pt { pub x: i32, pub y: i32 }
+#[repr(C)] #[derive(Clone, Copy, Default, PartialEq)] pub struct Pt { pub x: i32, pub y: i32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct Blend { pub op: u8, pub flags: u8, pub alpha: u8, pub format: u8 }
 #[repr(C)] pub struct Msg { pub h: H, pub m: u32, pub w: usize, pub l: isize, pub t: u32, pub p: Pt, pub x: u32 }
 #[repr(C)] pub struct WndClass { pub cb: u32, pub style: u32, pub proc_: unsafe extern "system" fn(H, u32, usize, isize) -> isize, pub ce: i32, pub we: i32, pub inst: H, pub icon: H, pub cursor: H, pub bg: H, pub menu: *const u16, pub name: *const u16, pub small: H }
@@ -26,21 +26,21 @@ pub type HookFn = unsafe extern "system" fn(H, u32, H, i32, i32, u32, u32);
     pub fn UpdateLayeredWindow(h: H, d: H, p: *const Pt, s: *const Pt, sd: H, sp: *const Pt, k: u32, b: *const Blend, f: u32) -> i32; pub fn GetDC(h: H) -> H; pub fn ReleaseDC(h: H, d: H) -> i32;
     pub fn SetWindowCompositionAttribute(h: H, d: *mut Wca) -> i32; pub fn SetWinEventHook(a: u32, b: u32, m: H, f: HookFn, pid: u32, tid: u32, fl: u32) -> H; pub fn UnhookWinEvent(k: H) -> i32; pub fn GetWindowThreadProcessId(h: H, pid: *mut u32) -> u32;
     pub fn MonitorFromPoint(p: Pt, f: u32) -> H; pub fn MonitorFromRect(r: *const Rect, f: u32) -> H; pub fn GetMonitorInfoW(m: H, i: *mut MonInfo) -> i32; pub fn EnumDisplayMonitors(d: H, r: *const Rect, f: MonFn, l: isize) -> i32;
-    pub fn RegisterClassExW(c: *const WndClass) -> u16; pub fn CreateWindowExW(ex: u32, c: *const u16, t: *const u16, st: u32, x: i32, y: i32, w: i32, h: i32, p: H, m: H, i: H, l: isize) -> H; pub fn DestroyWindow(h: H) -> i32; pub fn DefWindowProcW(h: H, m: u32, w: usize, l: isize) -> isize;
+    pub fn SetWindowRgn(h: H, r: H, d: i32) -> i32; pub fn RegisterClassExW(c: *const WndClass) -> u16; pub fn CreateWindowExW(ex: u32, c: *const u16, t: *const u16, st: u32, x: i32, y: i32, w: i32, h: i32, p: H, m: H, i: H, l: isize) -> H; pub fn DestroyWindow(h: H) -> i32; pub fn DefWindowProcW(h: H, m: u32, w: usize, l: isize) -> isize;
     pub fn GetMessageW(m: *mut Msg, h: H, a: u32, b: u32) -> i32; pub fn DispatchMessageW(m: *const Msg) -> isize; pub fn PostMessageW(h: H, m: u32, w: usize, l: isize) -> i32; pub fn PostQuitMessage(c: i32);
-    pub fn BeginPaint(h: H, p: *mut Paint) -> H; pub fn EndPaint(h: H, p: *const Paint) -> i32; pub fn InvalidateRect(h: H, r: *const Rect, e: i32) -> i32; pub fn SetTimer(h: H, id: usize, ms: u32, f: usize) -> usize; pub fn KillTimer(h: H, id: usize) -> i32;
+    pub fn BeginPaint(h: H, p: *mut Paint) -> H; pub fn EndPaint(h: H, p: *const Paint) -> i32; pub fn ValidateRect(h: H, r: *const Rect) -> i32; pub fn InvalidateRect(h: H, r: *const Rect, e: i32) -> i32; pub fn SetTimer(h: H, id: usize, ms: u32, f: usize) -> usize; pub fn KillTimer(h: H, id: usize) -> i32;
     pub fn PrivateExtractIconsW(f: *const u16, i: i32, w: i32, h: i32, o: *mut H, id: *mut u32, n: u32, fl: u32) -> u32; pub fn DrawIconEx(d: H, x: i32, y: i32, i: H, w: i32, h: i32, s: u32, b: H, f: u32) -> i32; pub fn DestroyIcon(i: H) -> i32;
     pub fn RegisterHotKey(h: H, id: i32, m: u32, k: u32) -> i32; pub fn UnregisterHotKey(h: H, id: i32) -> i32; pub fn GetWindowLongPtrW(h: H, i: i32) -> isize; pub fn SetWindowLongPtrW(h: H, i: i32, v: isize) -> isize; pub fn SetLayeredWindowAttributes(h: H, k: u32, a: u8, f: u32) -> i32; pub fn IsWindow(h: H) -> i32; pub fn GetParent(h: H) -> H; pub fn GetWindow(h: H, c: u32) -> H; pub fn GetCursorPos(p: *mut Pt) -> i32; pub fn SetCapture(h: H) -> H; pub fn ReleaseCapture() -> i32; pub fn LoadCursorW(i: H, n: usize) -> H; pub fn LoadIconW(i: H, n: usize) -> H; pub fn SetCursor(c: H) -> H; pub fn TrackMouseEvent(t: *mut Track) -> i32;
 }
 #[link(name = "tb_gdi32")] extern "system" {
-    pub fn CreateCompatibleDC(d: H) -> H; pub fn DeleteDC(d: H) -> i32; pub fn SelectObject(d: H, o: H) -> H; pub fn DeleteObject(o: H) -> i32; pub fn BitBlt(d: H, x: i32, y: i32, w: i32, h: i32, s: H, sx: i32, sy: i32, rop: u32) -> i32; pub fn GdiFlush() -> i32;
+    pub fn CreateRectRgn(l: i32, t: i32, r: i32, b: i32) -> H; pub fn CombineRgn(d: H, a: H, b: H, m: i32) -> i32; pub fn CreateCompatibleDC(d: H) -> H; pub fn DeleteDC(d: H) -> i32; pub fn SelectObject(d: H, o: H) -> H; pub fn DeleteObject(o: H) -> i32; pub fn SetStretchBltMode(d: H, m: i32) -> i32; pub fn StretchBlt(d: H, x: i32, y: i32, w: i32, h: i32, s: H, sx: i32, sy: i32, sw: i32, sh: i32, op: u32) -> i32; pub fn BitBlt(d: H, x: i32, y: i32, w: i32, h: i32, s: H, sx: i32, sy: i32, rop: u32) -> i32; pub fn GdiFlush() -> i32;
     pub fn CreateDIBSection(d: H, i: *const BmpInfo, u: u32, bits: *mut *mut u8, s: H, o: u32) -> H;
     pub fn D3DKMTEnumAdapters2(e: *mut KEnum) -> i32; pub fn D3DKMTQueryAdapterInfo(q: *mut KQuery) -> i32; pub fn D3DKMTQueryStatistics(p: *mut u8) -> i32; pub fn D3DKMTCloseAdapter(h: *mut u32) -> i32;
 }
 #[repr(C)] pub struct KEnum { pub n: i32, pub p: *mut u8 }
 #[repr(C)] pub struct KQuery { pub h: u32, pub ty: i32, pub p: *mut u8, pub n: i32 }
 #[link(name = "tb_msimg32")] extern "system" { pub fn AlphaBlend(d: H, x: i32, y: i32, w: i32, h: i32, s: H, sx: i32, sy: i32, sw: i32, sh: i32, b: Blend) -> i32; }
-#[link(name = "tb_dwmapi")] extern "system" { pub fn DwmFlush() -> i32; pub fn DwmSetWindowAttribute(h: H, a: u32, v: *const i32, s: u32) -> i32; }
+#[link(name = "tb_dwmapi")] extern "system" { pub fn DwmExtendFrameIntoClientArea(h: H, m: *const [i32; 4]) -> i32; pub fn DwmFlush() -> i32; pub fn DwmSetWindowAttribute(h: H, a: u32, v: *const i32, s: u32) -> i32; }
 #[link(name = "tb_shcore")] extern "system" { pub fn GetDpiForMonitor(m: H, t: i32, x: *mut u32, y: *mut u32) -> i32; }
 #[link(name = "tb_shell32")] extern "system" { pub fn Shell_NotifyIconW(m: u32, d: *const Notify) -> i32; pub fn ShellExecuteW(h: H, op: *const u16, f: *const u16, p: *const u16, d: *const u16, s: i32) -> H; }
 #[link(name = "tb_psapi")] extern "system" { pub fn GetPerformanceInfo(p: *mut Perf, cb: u32) -> i32; }

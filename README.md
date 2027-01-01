@@ -14,16 +14,18 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 ## 使用
 
-執行 `TaskbarStats.exe`。左鍵點圓環開啟該項目的頁面，右鍵開啟設定（可切換 MB/s 與 Mbps），中鍵開啟總覽，滑鼠停留則顯示簡短數值。圓環預設固定在通知區旁，需要移動時在右鍵選單的「更多設定」開啟「拖曳移動圓環」。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
+執行 `TaskbarStats.exe`。左鍵點圓環開啟總覽，中鍵直接進入該項目的詳細頁，右鍵開啟設定（可切換 MB/s 與 Mbps），滑鼠停留則顯示簡短數值。圓環預設固定在通知區旁，需要移動時在右鍵選單的「更多設定」開啟「拖曳移動圓環」。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
 
 程式沒有數位簽章，首次執行時 Windows SmartScreen 或防毒軟體可能提出警告。不放心可自行閱讀原始碼並建置。
 
 ## 功能
 
 - CPU、GPU、RAM、網路、磁碟、UPS、USB 的詳細頁面
-- 可釘選整塊面板或只選其中幾個元件（CPU、GPU、RAM、網路、磁碟、UPS、USB、排行、裝置電量），成為獨立視窗，放在任何螢幕並記住位置，可同時釘選多個，並可調整不透明度或讓滑鼠穿透
+- 從總覽把任一張卡片拖出來就會釘選成獨立視窗，可放在任何螢幕並記住位置；點一下展開詳細頁，拖回總覽即歸位。整塊總覽或詳細頁也能釘選
+- 釘選的視窗可選卡片或透明，單張卡片還可選膠囊；透明時文字會依背景亮度改為白色或深色。也可調整不透明度，或讓滑鼠穿透
+- 面板可選「無底框」（卡片直接浮在桌面上）或「底框」；右鍵可選擇總覽要顯示哪些元件
 - 排行中點選程式可結束處理程序（需二次確認，系統必要程序不提供）
-- 總覽的排行可切換 CPU、RAM、VRAM
+- 總覽的排行可切換 CPU、RAM、VRAM，點標題可摺疊成一行
 - 走勢圖可切換 3 分鐘、1 小時、24 小時（只存在記憶體，結束程式後重新累積）
 - 裝置電量：藍牙裝置、Xbox 手把、透過 Logitech 接收器連線的滑鼠與鍵盤、筆電
 - 警示通知：GPU 或磁碟過熱、磁碟空間不足、VRAM 即將用盡、裝置電量偏低、市電中斷、UPS 負載過高或電量偏低；各項門檻可調整或關閉
@@ -69,9 +71,9 @@ A performance widget for the Windows 11 taskbar. Rings show network speed, CPU, 
 
 Single executable. No installer, driver or administrator rights. The only network connection is one check for a new version on GitHub at startup; it sends no system information and can be turned off in the menu.
 
-**Use:** run `TaskbarStats.exe`. Left-click a ring to open its page, right-click opens settings (including MB/s or Mbps), middle-click opens the overview, and hovering shows brief values. The rings stay beside the notification area; turn on "Drag to move rings" under "More settings" to move them. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
+**Use:** run `TaskbarStats.exe`. Left-click a ring to open the overview, middle-click opens that item's detail page, right-click opens settings (including MB/s or Mbps), and hovering shows brief values. The rings stay beside the notification area; turn on "Drag to move rings" under "More settings" to move them. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
 
-**Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; the whole panel or only selected components can be pinned on any display; rings are embedded in the taskbar and move with it; ending a process from the lists; graphs for 3 minutes, 1 hour and 24 hours; battery level of Bluetooth devices, Xbox controllers, Logitech receiver devices and laptops; adjustable alerts for heat, low disk space, VRAM, device battery and power outages; optional customizable hotkey (Win + Alt + S by default; keys are read only inside the menu window while you set it); CPU, RAM and VRAM rankings on the overview; opacity and click-through for pinned panels; light and dark taskbars; update notifications; Traditional Chinese and English.
+**Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; drag any card out of the overview to pin it as its own window on any display, click it to expand its detail page, and drop it back to return it; pinned windows can be cards or transparent, and single cards also capsules; panels with or without a frame; selectable overview components; a foldable app ranking; rings are embedded in the taskbar and move with it; ending a process from the lists; graphs for 3 minutes, 1 hour and 24 hours; battery level of Bluetooth devices, Xbox controllers, Logitech receiver devices and laptops; adjustable alerts for heat, low disk space, VRAM, device battery and power outages; optional customizable hotkey (Win + Alt + S by default; keys are read only inside the menu window while you set it); CPU, RAM and VRAM rankings on the overview; opacity and click-through for pinned panels; light and dark taskbars; update notifications; Traditional Chinese and English.
 
 **Build:** written in Rust with no third-party crates. Install [Rust](https://rustup.rs) (the `x86_64-pc-windows-gnu` toolchain, no Visual Studio needed) and run `build.cmd`.
 
