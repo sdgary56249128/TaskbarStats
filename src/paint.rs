@@ -2,14 +2,15 @@
 use crate::{gfx::*, stats::*, sys::*, win::*}; use std::sync::atomic::Ordering::Relaxed;
 pub const W: f32 = 368.0; const P: f32 = 12.0; const CW: f32 = W - 2.0 * P;   // 面板寬、外距、卡片寬
 pub const BG: u32 = 0xFF18181B; const OVER: u32 = al(40, WHITE); const TRACK: u32 = al(38, WHITE);
-#[derive(Clone, PartialEq, Debug)] pub enum Hit { Go(Page), Back, Pin, Range(u8), End(String), No, Yes }
+#[derive(Clone, PartialEq, Debug)] pub enum Hit { Go(Page), Back, Pin, Range(u8), Rank(u8), End(String), No, Yes }
 pub struct Painter<'a> { pub g: &'a G, pub s: f32, pub st: &'a Stats, pub d: &'a Data, pub hits: Vec<(RF, Hit)>, pub hover: Option<&'a Hit>, pub pinned: bool, pub ask: Option<&'a str>, pub askn: usize, pub note: Option<&'a str>, pub h: f32, pub y: f32, pub parts: u16 }
 pub fn icon_px(s: f32) -> i32 { (16.0 * s).round() as i32 }
 // 總覽的元件；釘選時可只選其中幾個
 // 切換走勢範圍時的動畫狀態：膠囊位置（負值表示靜止）、走勢圖位移、走勢圖不透明度
 thread_local! { pub static FX: std::cell::Cell<(f32, f32, f32)> = const { std::cell::Cell::new((-1.0, 0.0, 1.0)) }; }
+thread_local! { pub static RFX: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) }; }   // 切換排行時的膠囊位置；此時各列另外疊上
 fn fade(c: u32, a: f32) -> u32 { al(((c >> 24) as f32 * a) as u32, c) }
-pub const ALL: u16 = 0x1FF; pub const PARTS: [(&str, &str); 9] = [("CPU", "CPU"), ("GPU", "GPU"), ("RAM", "RAM"), ("網路", "Network"), ("磁碟", "Drives"), ("UPS", "UPS"), ("USB", "USB"), ("排行", "Top CPU"), ("電量", "Battery")];
+pub const ALL: u16 = 0x1FF; pub const PARTS: [(&str, &str); 9] = [("CPU", "CPU"), ("GPU", "GPU"), ("RAM", "RAM"), ("網路", "Network"), ("磁碟", "Drives"), ("UPS", "UPS"), ("USB", "USB"), ("排行", "Top"), ("電量", "Battery")];
 pub fn part_ok(st: &Stats, k: u8) -> bool { match k { 1 => st.has_gpu(), 5 => st.ups.ok, 8 => !st.batts.is_empty(), _ => true } }
 pub fn part_of(p: Page) -> Option<u8> { match p { Page::Home => None, Page::Cpu => Some(0), Page::Gpu => Some(1), Page::Ram => Some(2), Page::Net => Some(3), Page::Disk => Some(4), Page::Ups => Some(5), Page::Usb => Some(6) } }
 type Place = (u8, f32, f32, f32);   // 元件、x、y、寬
@@ -18,6 +19,8 @@ fn plan(st: &Stats, parts: u16) -> (Vec<Place>, f32, f32) {   // 各元件的位
     let row = |v: &mut Vec<Place>, y: &mut f32, ks: &[u8], h: f32| { let l: Vec<u8> = ks.iter().copied().filter(|k| has(*k)).collect(); for (i, k) in l.iter().enumerate() { let (right, lone) = (i % 2 == 1, i % 2 == 0 && i + 1 == l.len()); v.push((*k, if right { P + tw + 8.0 } else { P }, *y, if lone && !narrow { CW } else { tw })); if right || lone { *y += h + 8.0; } } };
     row(&mut v, &mut y, &[0, 1, 2, 3], TILE); if has(4) { v.push((4, P, y, CW)); y += 48.0 + 21.0 * st.disks.len() as f32; } row(&mut v, &mut y, &[5, 6], 52.0); row(&mut v, &mut y, &[8], 52.0); if has(7) { v.push((7, P, y, CW)); y += 41.0 + 5.0 * ROW + 8.0; } (v, if narrow { tw + 2.0 * P } else { W }, y - 8.0 + P)
 }
+pub fn rank_sel(st: &Stats) -> u8 { let k = RANK.load(Relaxed); if k == 2 && !st.has_gpu() { 0 } else { k } }
+pub fn rank_y(st: &Stats, parts: u16) -> f32 { plan(st, parts).0.iter().find(|p| p.0 == 7).map_or(0.0, |p| p.2) }
 pub fn size(st: &Stats, parts: u16) -> (f32, f32) { let p = plan(st, parts); (p.1, p.2) }
 pub fn home_h(st: &Stats) -> f32 { size(st, ALL).1 }   // 每一頁高度相同，視窗不必改變大小
 const TILE: f32 = 120.0; const ROW: f32 = 22.0; const IDLE: f64 = 5243.0;   // 排行列高；低於 0.005 MB/s 視為閒置
@@ -82,23 +85,32 @@ impl Painter<'_> {
             6 => { self.half(x, w, Page::Usb); self.icon(0xE88E, 12.0, TEAL, x + 20.0, y + 15.0); self.t("USB", 11.0, false, DIM, x + 31.0, y + 8.0); self.t(&d.usb.iter().filter(|a| !a.hub).count().to_string(), 14.0, true, INK, x + 14.0, y + 24.0); self.r(tr("已連接裝置", "connected"), 11.0, false, DIM, x + w - 14.0, y + 27.0); }
             8 => { self.pane(52.0, false, x, w); self.icon(0xE83F, 13.0, GREEN, x + 20.0, y + 15.0); self.t(tr("裝置電量", "Device battery"), 11.0, false, DIM, x + 31.0, y + 8.0); let (mut q, end) = (x + 14.0, x + w - 14.0); if st.batts.is_empty() { self.t("—", 14.0, true, FAINT, q, y + 24.0); }
                 for (i, b) in st.batts.iter().enumerate() { let v = b.text(); let vw = self.wd(&v, 13.0, true); let nm = self.cut(&b.name, 11.0, (end - q - vw - 6.0).min(150.0)); let nw = self.wd(&nm, 11.0, false); if i > 0 && (nm.ends_with('…') || q + nw + vw + 6.0 > end) { break; } self.t(&nm, 11.0, false, DIM, q, y + 27.0); self.t(&v, 13.0, true, if b.pct <= 15 && !b.charging { RED } else if b.charging { GREEN } else { INK }, q + nw + 6.0, y + 25.0); q += nw + vw + 22.0; } }
-            _ => self.list(tr("CPU 使用率排行", "Top CPU"), &d.cpu, 5, |a| format!("{:.1}%", a.cpu), |a| a.cpu, BLUE) } }
+            _ => self.rank() } }
     }
-    fn btn(&mut self, t: &str, x: f32, y: f32, k: Hit, c: u32) { self.bx(x, y, 42.0, 18.0, 9.0, al(if self.over(&k) { 255 } else { 190 }, c)); self.t(t, 11.0, false, WHITE, x + (42.0 - self.wd(t, 11.0, false)) / 2.0, y + 2.2); self.hit(x, y, 42.0, 18.0, k); }
+    fn btn(&mut self, t: &str, x: f32, y: f32, k: Hit, c: u32) { self.bx(x, y, 42.0, 18.0, 9.0, al(if self.over(&k) { 255 } else { 190 }, c)); self.t(t, 11.0, false, WHITE, x + (42.0 - self.wd(t, 11.0, false)) / 2.0, y + if EN.load(Relaxed) { 1.2 } else { 2.2 }); self.hit(x, y, 42.0, 18.0, k); }
     fn app(&self, name: &str, x: f32, y: f32) { let s = self.s; match crate::icons::get(name, icon_px(s)) { Some(Some(i)) => self.g.image(&i, (x * s).round() as i32, (y * s).round() as i32), Some(None) => self.icon(0xECAA, 13.0, FAINT, x + 8.0, y + 8.0), None => {} } }   // 程式圖標；沒有圖標的顯示通用圖示
     fn list(&mut self, title: &str, ps: &[Proc], rows: usize, txt: fn(&Proc) -> String, val: fn(&Proc) -> f64, c: u32) {   // 排行填滿剩餘高度
-        let card = self.h - P - self.y; let rows = if rows == 0 { ((card - 40.0) / ROW).max(1.0) as usize } else { rows }; self.card(card, None); self.t(self.note.unwrap_or(title), 12.0, false, if self.note.is_some() { ORANGE } else { DIM }, P + 14.0, self.y + 10.0); let mut q = self.y + 33.0; if ps.is_empty() { self.t(tr("讀取中…", "Loading…"), 12.0, false, DIM, P + 14.0, q); }
+        let card = self.h - P - self.y; let rows = if rows == 0 { ((card - 40.0) / ROW).max(1.0) as usize } else { rows }; self.card(card, None); self.t(self.note.unwrap_or(title), 12.0, false, if self.note.is_some() { ORANGE } else { DIM }, P + 14.0, self.y + 10.0); self.rows(ps, rows, txt, val, c, self.y + 33.0); self.y += card;
+    }
+    fn rows(&mut self, ps: &[Proc], rows: usize, txt: fn(&Proc) -> String, val: fn(&Proc) -> f64, c: u32, mut q: f32) {
+        if ps.is_empty() { self.t(tr("讀取中…", "Loading…"), 12.0, false, DIM, P + 14.0, q); }
         let max = ps.first().map_or(1.0, val).max(0.001);   // 用量條以第一名為滿格，方便比較
         for x in ps.iter().take(rows) { let (rx, ry, rw) = (P + 8.0, q - 2.5, CW - 16.0);
             if self.ask == Some(&x.name) { self.bx(rx, ry, rw, ROW - 1.0, SMALL, al(110, RED)); self.t(&format!("{}{}{}{}", self.cut(&format!("{}{}{}", tr("結束「", "End "), x.name, tr("」？", "?")), 12.0, 130.0), tr("（", " ("), self.askn, tr(" 個）", ")")), 12.0, false, WHITE, P + 14.0, q); let bx = P + CW - 100.0; self.btn(tr("結束", "End"), bx, q - 1.0, Hit::Yes, RED); self.btn(tr("取消", "Cancel"), bx + 46.0, q - 1.0, Hit::No, 0xFF6E6E76); q += ROW; continue; }   // 二次確認
             if can_end(&x.name) { let k = Hit::End(x.name.clone()); if self.over(&k) { self.bx(rx, ry, rw, ROW - 1.0, SMALL, OVER); } self.hit(rx, ry, rw, ROW, k); }
             // 分成四欄：圖標、名稱、用量條、數值，互不重疊
             self.app(&x.name, P + 14.0, q); self.t(&self.cut(&x.name, 12.0, 146.0), 12.0, false, INK, P + 38.0, q); self.gauge(P + 196.0, q + 6.0, 72.0, 5.0, 100.0 * val(x) / max, c); self.r(&txt(x), 12.0, false, INK, P + CW - 14.0, q); q += ROW; }
-        self.y += card;
     }
+    // 靠右的分段按鈕，y 為外框頂端；at 為動畫中的膠囊位置（負值表示靜止）
+    fn seg(&mut self, y: f32, sw: f32, names: &[&str], sel: usize, at: f32, k: fn(u8) -> Hit) { let n = names.len() as f32; let mut q = P + CW - 12.0 - n * sw; self.bx(q - 2.0, y, n * sw + 4.0, 22.0, 11.0, al(38, WHITE)); self.bx(q + sw * if at < 0.0 { sel as f32 } else { at }, y + 2.0, sw, 18.0, 9.0, ACCENT);
+        for (i, t) in names.iter().enumerate() { let k = k(i as u8); if i != sel && at < 0.0 && self.over(&k) { self.bx(q, y + 2.0, sw, 18.0, 9.0, OVER); } self.t(t, 10.5, false, if i == sel { WHITE } else { DIM }, q + (sw - self.wd(t, 10.5, false)) / 2.0, y + if EN.load(Relaxed) { 3.5 } else { 4.6 }); self.hit(q, y - 1.0, sw, 24.0, k); q += sw; } }
+    // 總覽的排行：可切換 CPU、RAM、VRAM
+    fn rank(&mut self) { let (y, h) = (self.y, self.h - P - self.y); self.card(h, None); let names: &[&str] = if self.st.has_gpu() { &["CPU", "RAM", "VRAM"] } else { &["CPU", "RAM"] }; let sel = rank_sel(self.st); let t = self.note.unwrap_or(tr("使用量排行", "Top apps")); self.t(&self.cut(t, 12.0, CW - 44.0 - 44.0 * names.len() as f32), 12.0, false, if self.note.is_some() { ORANGE } else { DIM }, P + 14.0, y + 10.0);
+        let at = RFX.get(); self.seg(y + 7.0, 44.0, names, sel as usize, at.unwrap_or(-1.0), Hit::Rank); if at.is_none() { self.rank_rows(y, sel); } self.y = y + h; }
+    pub fn rank_rows(&mut self, y: f32, k: u8) { let d = self.d; match k { 1 => self.rows(&d.mem, 5, |a| gb(a.mem), |a| a.mem, PURPLE, y + 34.0), 2 => self.rows(&d.vram, 5, |a| gb(a.vram), |a| a.vram, GREEN, y + 34.0), _ => self.rows(&d.cpu, 5, |a| format!("{:.1}%", a.cpu), |a| a.cpu, BLUE, y + 34.0) } }
     // 大走勢圖；seg 為 true 時提供 3 分鐘／1 小時／24 小時切換
     fn big(&mut self, val: &str, c: u32, right: &str, h: &Hist, max: f32, gh: f32, top: &str, seg: bool) { self.card(gh + 66.0, None); let (x, w, y) = (P + 14.0, CW - 28.0, self.y); self.num(val, 28.0, c, P + 13.0, y + 5.0); let r = RANGE.load(Relaxed) as usize;
-        if seg { let sw = 40.0; let mut q = P + CW - 12.0 - 3.0 * sw; self.bx(q - 2.0, y + 9.0, 3.0 * sw + 4.0, 22.0, 11.0, al(38, WHITE)); let at = FX.get().0; self.bx(q + sw * if at < 0.0 { r as f32 } else { at }, y + 11.0, sw, 18.0, 9.0, ACCENT); for (i, n) in [tr("3 分", "3 m"), tr("1 時", "1 h"), tr("24 時", "24 h")].into_iter().enumerate() { let k = Hit::Range(i as u8); if i != r && at < 0.0 && self.over(&k) { self.bx(q, y + 11.0, sw, 18.0, 9.0, OVER); } self.t(n, 10.5, false, if i == r { WHITE } else { DIM }, q + (sw - self.wd(n, 10.5, false)) / 2.0, y + 13.6); self.hit(q, y + 8.0, sw, 24.0, k); q += sw; } self.t(right, 11.0, false, DIM, P + 23.0 + self.numw(val, 28.0), y + 20.0); } else { self.r(right, 11.0, false, DIM, P + CW - 14.0, y + 20.0); }
+        if seg { self.seg(y + 9.0, 40.0, &[tr("3 分", "3 m"), tr("1 時", "1 h"), tr("24 時", "24 h")], r, FX.get().0, Hit::Range); self.t(right, 11.0, false, DIM, P + 23.0 + self.numw(val, 28.0), y + 20.0); } else { self.r(right, 11.0, false, DIM, P + CW - 14.0, y + 20.0); }
         self.base(x, y + 46.0, w, gh); self.line(x, y + 46.0, w, gh, h, max, c, true, true); let by = y + gh + 49.0; let note = fade(DIM, FX.get().2); let mid = |p: &Self, t: &str| p.t(t, 9.5, false, note, x + (w - p.wd(t, 9.5, false)) / 2.0, by); if seg && h.0.len() < 2 { mid(self, tr("資料累積中", "Collecting data")); } else { mid(self, top); }
         self.t(if !seg { tr("15 分鐘前", "15 min ago") } else { [tr("3 分鐘前", "3 min ago"), tr("1 小時前", "1 h ago"), tr("24 小時前", "24 h ago")][r] }, 9.5, false, note, x, by); self.r(tr("目前", "Now"), 9.5, false, DIM, x + w, by); self.y += gh + 74.0; }
     fn numw(&self, t: &str, px: f32) -> f32 { self.g.size(t, font(Face::Semi, px * self.s)).0 / self.s }
@@ -151,6 +163,12 @@ pub const BAR_H: f32 = 44.0; const DIA: f32 = 37.0; const RING: u32 = al(60, WHI
 pub fn ring_ok(st: &Stats, k: u8) -> bool { st.has_gpu() || k != 2 && k != 3 }
 // 游標下是哪一個圓環
 pub fn ring_at(show: &[u8], compact: bool, x: f32) -> u8 { let mut q = 3.0; for k in show { q += if compact { 42.0 } else if *k == 0 { 86.0 } else { 82.0 }; if x < q { return *k; } } *show.last().unwrap_or(&1) }
+pub fn ring_mid(show: &[u8], compact: bool, k: u8) -> f32 { let mut q = 3.0; for x in show { let w = if compact { 42.0 } else if *x == 0 { 86.0 } else { 82.0 }; if *x == k { return q + w / 2.0; } q += w; } q }
+// 滑鼠停留在圓環上時顯示的數值；min 為目前寬度，數字變動時視窗不會忽大忽小
+pub fn tip(st: &Stats, k: u8, s: f32, min: i32, glass: bool) -> Layer { let top = |h: &Hist| format!("{:.0}%", h.max()); let peak = tr("3 分鐘最高", "3 min peak"); let usage = tr("使用率", "Usage"); let free = tr("可用", "Available");
+    let l: Vec<(&str, String)> = match k { 0 => vec![(tr("下載", "Download"), net_rate(st.down.last())), (tr("上傳", "Upload"), net_rate(st.up.last())), (tr("連線速度", "Link speed"), st.nic_speed.clone())], 1 => vec![(usage, format!("{:.0}%", st.cpu.last())), (peak, top(&st.cpu))], 2 => vec![(usage, format!("{:.0}%", st.gpu.last())), (peak, top(&st.gpu)), (tr("溫度", "Temperature"), st.temp_text())], 3 => vec![(tr("已使用", "Used"), format!("{:.1} / {:.1} GB", st.card.used, st.card.total)), (free, format!("{:.1} GB", st.card.total - st.card.used))], _ => vec![(tr("已使用", "Used"), format!("{:.1} / {:.1} GB", st.ram_used, st.ram_total)), (free, format!("{:.1} GB", st.ram_total - st.ram_used))] };
+    let f = font(face(false), 12.0 * s); let t = Layer::new(1, 1); let g = G::on(&t); let wide = |f2: fn(&(&str, String)) -> String| l.iter().map(|x| g.size(&f2(x), f).0).fold(0.0, f32::max); let wd = (wide(|x| x.0.to_string()) + wide(|x| x.1.clone()) + 42.0 * s).ceil() as i32; drop(g);
+    let o = Layer::new(wd.max(min), ((l.len() as f32 * 20.0 + 14.0) * s) as i32); { let g = G::on(&o); g.clear(if glass { al(10, WHITE) } else { BG }); for (i, (a, b)) in l.iter().enumerate() { let y = (8.0 + 20.0 * i as f32) * s; g.text(a, f, DIM, 12.0 * s, y); g.text_r(b, f, INK, o.w as f32 - 12.0 * s, y); } } o }
 pub fn bar_w(show: &[u8], compact: bool) -> f32 { if compact { 6.0 + 42.0 * show.len() as f32 } else { 2.0 + show.iter().map(|k| if *k == 0 { 86.0 } else { 82.0 }).sum::<f32>() } }
 // 使用者選的項目；空間不足時依序省略網速、RAM、VRAM、GPU
 pub fn rings(st: &Stats, mask: u8, compact: bool, room: f32) -> Vec<u8> { let mut v: Vec<u8> = (0..5).filter(|k| mask >> k & 1 == 1 && ring_ok(st, *k)).collect(); if v.is_empty() { v.push(1); } for k in [0, 4, 3, 2] { if v.len() > 1 && bar_w(&v, compact) > room { v.retain(|x| *x != k); } } v }

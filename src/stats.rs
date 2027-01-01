@@ -7,6 +7,7 @@ pub fn st() -> Lock { let mut g = ST.lock().unwrap(); if g.is_none() { *g = Some
 static NIC_DIRTY: AtomicBool = AtomicBool::new(true); static UPS_BUSY: AtomicBool = AtomicBool::new(false); static BATT_BUSY: AtomicBool = AtomicBool::new(false);
 // 警示門檻，0 表示關閉：GPU 溫度、磁碟溫度、磁碟剩餘空間 %、VRAM 用量 %、UPS、裝置電量 %
 pub static LIM: [AtomicI32; 6] = [AtomicI32::new(85), AtomicI32::new(70), AtomicI32::new(5), AtomicI32::new(95), AtomicI32::new(1), AtomicI32::new(15)]; fn lim(i: usize) -> i32 { LIM[i].load(Relaxed) }
+pub static RANK: AtomicU8 = AtomicU8::new(0);   // 總覽排行：CPU、RAM、VRAM
 pub static RANGE: AtomicU8 = AtomicU8::new(0);   // 走勢圖範圍：3 分鐘、1 小時、24 小時
 
 pub struct Stats { pub cpu: Hist, pub gpu: Hist, pub vram: Hist, pub ram: Hist, pub down: Hist, pub up: Hist, pub load: Hist, pub ram_used: f64, pub ram_total: f64, pub card: Gpu, pub nic_name: String, pub nic_speed: String, pub nic_ip: String, pub down_sum: f64, pub up_sum: f64, pub disks: Vec<Disk>, pub ups: Ups, pub temp: Hist, pub batts: Vec<Batt>, long: [Long; 7], batt_tick: u32, vhot: u32, pub alerts: Vec<(String, String)>,
@@ -104,7 +105,7 @@ impl Collector {
     pub fn next(&mut self, page: Page) -> Data {
         let (gpu, vmax, mc, nums) = { let s = st(); (s.has_gpu(), s.card.used * 1073741824.0, s.card.mem_mhz, s.disks.iter().map(|d| d.num).collect::<Vec<_>>()) };
         self.fresh = self.last.is_none(); let last = self.last.take(); let mut d = Data { mem_clock: mc, ..Default::default() }; let dt = self.at.elapsed().as_secs_f64(); let full = last.is_none() || self.prev.is_none() || dt >= if last.as_ref().unwrap().cpu.is_empty() { 0.4 } else { 0.9 };
-        let mut vr: Option<HashMap<u32, f64>> = None; if page == Page::Gpu || last.as_ref().is_some_and(|l| l.vram.is_empty()) && gpu {   // 開面板後先備好，切頁時不會空白
+        let mut vr: Option<HashMap<u32, f64>> = None; if page == Page::Gpu || page == Page::Home && gpu && RANK.load(Relaxed) == 2 || last.as_ref().is_some_and(|l| l.vram.is_empty()) && gpu {   // 開面板後先備好，切頁時不會空白
             let q = self.vram.get_or_insert_with(|| Pdh::new(r"\GPU Process Memory(*)\Dedicated Usage")); let mut m = HashMap::new(); for (k, v) in q.read() { if let Some(id) = k.split('_').nth(1).and_then(|x| x.parse().ok()) { *m.entry(id).or_insert(0.0) += v; } } vr = Some(m); }
         if page == Page::Gpu { self.nv.get_or_insert_with(Smi::new).read(&mut d); } else { self.nv = None; }
         let mut by: HashMap<String, Proc> = HashMap::new(); if full || vr.is_some() { let cur = procs(); let n = cpus() as f64;

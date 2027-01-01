@@ -14,7 +14,7 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 
 ## 使用
 
-執行 `TaskbarStats.exe`。左鍵點圓環開啟該項目的頁面，右鍵開啟設定（可切換 MB/s 與 Mbps），中鍵開啟總覽。圓環預設固定在通知區旁，需要移動時在右鍵選單開啟「拖曳移動圓環」。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
+執行 `TaskbarStats.exe`。左鍵點圓環開啟該項目的頁面，右鍵開啟設定（可切換 MB/s 與 Mbps），中鍵開啟總覽，滑鼠停留則顯示簡短數值。圓環預設固定在通知區旁，需要移動時在右鍵選單開啟「拖曳移動圓環」。右鍵選單的「工具列顯示項目」可選擇要顯示哪幾個圓環。
 
 程式沒有數位簽章，首次執行時 Windows SmartScreen 或防毒軟體可能提出警告。不放心可自行閱讀原始碼並建置。
 
@@ -23,10 +23,11 @@ Windows 11 工具列效能小工具。在工具列以圓環顯示網速、CPU、
 - CPU、GPU、RAM、網路、磁碟、UPS、USB 的詳細頁面
 - 可釘選整塊面板或只選其中幾個元件（CPU、GPU、RAM、網路、磁碟、UPS、USB、排行、裝置電量），成為獨立視窗，放在任何螢幕並記住位置，可同時釘選多個，並可調整不透明度或讓滑鼠穿透
 - 排行中點選程式可結束處理程序（需二次確認，系統必要程序不提供）
+- 總覽的排行可切換 CPU、RAM、VRAM
 - 走勢圖可切換 3 分鐘、1 小時、24 小時（只存在記憶體，結束程式後重新累積）
 - 裝置電量：藍牙裝置、Xbox 手把、透過 Logitech 接收器連線的滑鼠與鍵盤、筆電
 - 警示通知：GPU 或磁碟過熱、磁碟空間不足、VRAM 即將用盡、裝置電量偏低、市電中斷、UPS 負載過高或電量偏低；各項門檻可調整或關閉
-- 快捷鍵 Win + Alt + S 開啟面板（預設關閉）
+- 快捷鍵開啟面板，按鍵可自訂（預設 Win + Alt + S，預設關閉）；設定時只在選單視窗內讀取按鍵，不監聽其他程式的輸入
 - 支援深色與淺色工具列
 - 繁體中文與英文介面，預設依系統語言
 - 有新版本時通知，點擊開啟下載頁，不會自動下載或安裝
@@ -68,9 +69,9 @@ A performance widget for the Windows 11 taskbar. Rings show network speed, CPU, 
 
 Single executable. No installer, driver or administrator rights. The only network connection is one check for a new version on GitHub at startup; it sends no system information and can be turned off in the menu.
 
-**Use:** run `TaskbarStats.exe`. Left-click a ring to open its page, right-click opens settings (including MB/s or Mbps), middle-click opens the overview. The rings stay beside the notification area; turn on "Drag to move rings" in the menu to move them. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
+**Use:** run `TaskbarStats.exe`. Left-click a ring to open its page, right-click opens settings (including MB/s or Mbps), middle-click opens the overview, and hovering shows brief values. The rings stay beside the notification area; turn on "Drag to move rings" in the menu to move them. "Show on taskbar" in the menu selects which rings appear. The file is not code-signed, so SmartScreen or antivirus software may show a warning.
 
-**Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; the whole panel or only selected components can be pinned on any display; rings are embedded in the taskbar and move with it; ending a process from the lists; graphs for 3 minutes, 1 hour and 24 hours; battery level of Bluetooth devices, Xbox controllers, Logitech receiver devices and laptops; adjustable alerts for heat, low disk space, VRAM, device battery and power outages; optional Win + Alt + S hotkey; opacity and click-through for pinned panels; light and dark taskbars; update notifications; Traditional Chinese and English.
+**Features:** detail pages for CPU, GPU, RAM, network, drives, UPS and USB; the whole panel or only selected components can be pinned on any display; rings are embedded in the taskbar and move with it; ending a process from the lists; graphs for 3 minutes, 1 hour and 24 hours; battery level of Bluetooth devices, Xbox controllers, Logitech receiver devices and laptops; adjustable alerts for heat, low disk space, VRAM, device battery and power outages; optional customizable hotkey (Win + Alt + S by default; keys are read only inside the menu window while you set it); CPU, RAM and VRAM rankings on the overview; opacity and click-through for pinned panels; light and dark taskbars; update notifications; Traditional Chinese and English.
 
 **Build:** written in Rust with no third-party crates. Install [Rust](https://rustup.rs) (the `x86_64-pc-windows-gnu` toolchain, no Visual Studio needed) and run `build.cmd`.
 
