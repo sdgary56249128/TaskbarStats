@@ -4,11 +4,11 @@ pub fn u16a(b: &[u8], o: usize) -> u16 { u16::from_le_bytes(b[o..o + 2].try_into
 pub fn i32a(b: &[u8], o: usize) -> i32 { i32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
 pub fn i64a(b: &[u8], o: usize) -> i64 { i64::from_le_bytes(b[o..o + 8].try_into().unwrap()) }
 fn put(b: &mut [u8], o: usize, v: u32) { b[o..o + 4].copy_from_slice(&v.to_le_bytes()); }
-fn wide(b: &[u8]) -> String { from_w(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) }
-struct File(H); impl Drop for File { fn drop(&mut self) { unsafe { CloseHandle(self.0); } } }
+pub fn wide(b: &[u8]) -> String { from_w(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()) }
+pub struct File(H); impl Drop for File { fn drop(&mut self) { unsafe { CloseHandle(self.0); } } }
 // 只用「不需權限」的方式開啟（access = 0），只能查資訊，不能讀寫內容
 impl File {
-    fn open(n: &str) -> Option<File> { let h = unsafe { CreateFileW(w(n).as_ptr(), 0, 3, 0, 3, 0, 0) }; if h == -1 { None } else { Some(File(h)) } }
+    pub fn open(n: &str) -> Option<File> { let h = unsafe { CreateFileW(w(n).as_ptr(), 0, 3, 0, 3, 0, 0) }; if h == -1 { None } else { Some(File(h)) } }
     fn ask(&self, code: u32, inp: &[u8], out: usize) -> Option<Vec<u8>> { let mut o = vec![0u8; out]; let mut r = 0; if unsafe { DeviceIoControl(self.0, code, if inp.is_empty() { std::ptr::null() } else { inp.as_ptr() }, inp.len() as u32, o.as_mut_ptr(), out as u32, &mut r, 0) } != 0 { Some(o) } else { None } }
 }
 fn ask(n: &str, code: u32, inp: &[u8], out: usize) -> Option<Vec<u8>> { File::open(n)?.ask(code, inp, out) }
@@ -16,6 +16,13 @@ fn ask(n: &str, code: u32, inp: &[u8], out: usize) -> Option<Vec<u8>> { File::op
 pub const MAX: usize = 90;
 #[derive(Default, Clone)] pub struct Hist(pub Vec<f32>);
 impl Hist { pub fn add(&mut self, f: f32) { if self.0.len() >= MAX { self.0.remove(0); } self.0.push(f); } pub fn last(&self) -> f32 { self.0.last().copied().unwrap_or(0.0) } pub fn max(&self) -> f32 { self.0.iter().copied().fold(0.0, f32::max) } }
+
+// 長時間走勢：每 40 秒存一筆平均值，保留 24 小時（約 9 KB）
+#[derive(Default)] pub struct Long { v: Vec<f32>, sum: f32, n: u32 }
+impl Long {
+    pub fn add(&mut self, f: f32) { self.sum += f; self.n += 1; if self.n == 20 { if self.v.len() >= 24 * MAX { self.v.remove(0); } self.v.push(self.sum / 20.0); self.sum = 0.0; self.n = 0; } }
+    pub fn view(&self, day: bool) -> Hist { if !day { return Hist(self.v[self.v.len().saturating_sub(MAX)..].to_vec()); } let mut o: Vec<f32> = self.v.rchunks(24).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect(); o.reverse(); Hist(o) }
+}
 
 #[derive(Default, Clone)] pub struct Disk { pub num: i32, pub model: String, pub bus: &'static str, pub letters: String, pub total: f64, pub used: f64, pub size: i64, pub rbps: f64, pub wbps: f64, pub busy: f64, pub temp: Option<i32>, pub hdd: bool, pub r: Hist, pub w: Hist, p: [i64; 4], seen: bool }
 fn dev(n: i32) -> String { format!(r"\\.\PhysicalDrive{n}") }
@@ -70,24 +77,25 @@ impl Pdh {
 impl Drop for Pdh { fn drop(&mut self) { if self.q != 0 { unsafe { dynfn!("pdh.dll", "PdhCloseQuery", fn(H) -> i32)(self.q); } } } }
 
 // ---- UPS：透過標準 HID Power Device 介面讀取（唯讀） ----
-#[repr(C)] struct Key { g: Guid, id: u32 }
-#[repr(C)] struct Ifd { cb: u32, g: Guid, fl: u32, r: usize }
+#[repr(C)] pub struct Key { pub g: Guid, pub id: u32 }
+#[repr(C)] pub struct Ifd { pub cb: u32, pub g: Guid, pub fl: u32, pub r: usize }
 #[link(name = "tb_setupapi")] extern "system" {
-    fn SetupDiGetClassDevsW(g: *const Guid, e: *const u16, h: H, f: u32) -> H; fn SetupDiEnumDeviceInterfaces(s: H, d: usize, g: *const Guid, i: u32, o: *mut Ifd) -> i32; fn SetupDiGetDeviceInterfaceDetailW(s: H, i: *const Ifd, b: *mut u32, n: u32, need: *mut u32, z: usize) -> i32; fn SetupDiDestroyDeviceInfoList(s: H) -> i32;
-    fn SetupDiEnumDeviceInfo(s: H, i: u32, d: *mut Ifd) -> i32; fn SetupDiGetDeviceRegistryPropertyW(s: H, d: *const Ifd, p: u32, t: usize, b: *mut u8, n: u32, need: *mut u32) -> i32; fn SetupDiGetDevicePropertyW(s: H, d: *const Ifd, k: *const Key, t: *mut u32, b: *mut u8, n: u32, need: *mut u32, f: u32) -> i32;
+    pub fn SetupDiGetClassDevsW(g: *const Guid, e: *const u16, h: H, f: u32) -> H; pub fn SetupDiEnumDeviceInterfaces(s: H, d: usize, g: *const Guid, i: u32, o: *mut Ifd) -> i32; pub fn SetupDiGetDeviceInterfaceDetailW(s: H, i: *const Ifd, b: *mut u32, n: u32, need: *mut u32, z: usize) -> i32; pub fn SetupDiDestroyDeviceInfoList(s: H) -> i32;
+    pub fn SetupDiEnumDeviceInfo(s: H, i: u32, d: *mut Ifd) -> i32; pub fn SetupDiGetDeviceRegistryPropertyW(s: H, d: *const Ifd, p: u32, t: usize, b: *mut u8, n: u32, need: *mut u32) -> i32; pub fn SetupDiGetDevicePropertyW(s: H, d: *const Ifd, k: *const Key, t: *mut u32, b: *mut u8, n: u32, need: *mut u32, f: u32) -> i32;
 }
 #[link(name = "tb_hid")] extern "system" {
     fn HidD_GetPreparsedData(h: H, p: *mut H) -> u8; fn HidD_FreePreparsedData(p: H) -> u8; fn HidD_GetFeature(h: H, b: *mut u8, n: u32) -> u8; fn HidD_GetProductString(h: H, b: *mut u8, n: u32) -> u8; fn HidP_GetCaps(p: H, c: *mut u8) -> i32;
     fn HidP_GetValueCaps(t: i32, c: *mut u8, n: *mut u16, p: H) -> i32; fn HidP_GetButtonCaps(t: i32, c: *mut u8, n: *mut u16, p: H) -> i32; fn HidP_GetUsageValue(t: i32, pg: u16, l: u16, u: u16, v: *mut u32, p: H, r: *const u8, n: u32) -> i32; fn HidP_GetUsages(t: i32, pg: u16, l: u16, u: *mut u16, n: *mut u32, p: H, r: *const u8, len: u32) -> i32;
 }
-fn paths(g: Guid) -> Vec<String> { let mut l = vec![]; unsafe { let s = SetupDiGetClassDevsW(&g, std::ptr::null(), 0, 0x12); if s == -1 { return l; } let mut d = Ifd { cb: 32, g: Guid::default(), fl: 0, r: 0 }; let mut i = 0;
+pub const HID: Guid = Guid(0x4d1e55b2, 0xf16f, 0x11cf, [0x88, 0xcb, 0, 0x11, 0x11, 0, 0, 0x30]);
+pub fn paths(g: Guid) -> Vec<String> { let mut l = vec![]; unsafe { let s = SetupDiGetClassDevsW(&g, std::ptr::null(), 0, 0x12); if s == -1 { return l; } let mut d = Ifd { cb: 32, g: Guid::default(), fl: 0, r: 0 }; let mut i = 0;
     while SetupDiEnumDeviceInterfaces(s, 0, &g, i, &mut d) != 0 { i += 1; let mut n = 0; SetupDiGetDeviceInterfaceDetailW(s, &d, std::ptr::null_mut(), 0, &mut n, 0); if n == 0 { continue; } let mut b = vec![0u32; n as usize / 4 + 2]; b[0] = 8; if SetupDiGetDeviceInterfaceDetailW(s, &d, b.as_mut_ptr(), n, &mut n, 0) != 0 { l.push(from_p((b.as_ptr() as *const u16).add(2))); } } SetupDiDestroyDeviceInfoList(s); } l }
 #[derive(Clone, Default)] pub struct Ups { path: Option<String>, pub model: String, pub ok: bool, pub online: bool, pub charging: bool, pub charge: f64, pub minutes: f64, pub load: f64, pub watt: f64, pub vin: f64, pub vout: f64 }
-struct Pre(H); impl Drop for Pre { fn drop(&mut self) { unsafe { HidD_FreePreparsedData(self.0); } } }
-fn pre(f: &File) -> Option<(Pre, [u8; 64])> { let mut p = 0; let mut c = [0u8; 64]; unsafe { if HidD_GetPreparsedData(f.0, &mut p) == 0 { return None; } HidP_GetCaps(p, c.as_mut_ptr()); } Some((Pre(p), c)) }
+pub struct Pre(H); impl Drop for Pre { fn drop(&mut self) { unsafe { HidD_FreePreparsedData(self.0); } } }
+pub fn pre(f: &File) -> Option<(Pre, [u8; 64])> { let mut p = 0; let mut c = [0u8; 64]; unsafe { if HidD_GetPreparsedData(f.0, &mut p) == 0 { return None; } HidP_GetCaps(p, c.as_mut_ptr()); } Some((Pre(p), c)) }
 impl Ups {
     // 找 HID 用途為 UPS (0x84/0x04) 的裝置
-    pub fn find(&mut self) -> bool { self.path = None; self.ok = false; for p in paths(Guid(0x4d1e55b2, 0xf16f, 0x11cf, [0x88, 0xcb, 0, 0x11, 0x11, 0, 0, 0x30])) { let Some(f) = File::open(&p) else { continue }; let Some((_p, c)) = pre(&f) else { continue }; if u16a(&c, 2) != 0x84 || u16a(&c, 0) != 4 { continue; } let mut b = [0u8; 254]; if unsafe { HidD_GetProductString(f.0, b.as_mut_ptr(), 254) } != 0 { self.model = wide(&b).trim().to_string(); } self.path = Some(p); return true; } false }
+    pub fn find(&mut self) -> bool { self.path = None; self.ok = false; for p in paths(HID) { let Some(f) = File::open(&p) else { continue }; let Some((_p, c)) = pre(&f) else { continue }; if u16a(&c, 2) != 0x84 || u16a(&c, 0) != 4 { continue; } let mut b = [0u8; 254]; if unsafe { HidD_GetProductString(f.0, b.as_mut_ptr(), 254) } != 0 { self.model = wide(&b).trim().to_string(); } self.path = Some(p); return true; } false }
     pub fn read(&mut self) { self.ok = false; let Some(f) = self.path.as_ref().and_then(|p| File::open(p)) else { self.path = None; return }; let Some((pp, c)) = pre(&f) else { return };
         let len = u16a(&c, 8) as usize; let (mut nb, mut nv) = (u16a(&c, 58), u16a(&c, 60)); for v in [&mut self.charge, &mut self.minutes, &mut self.load, &mut self.watt, &mut self.vin, &mut self.vout] { *v = -1.0; }
         let mut rep: HashMap<u8, Option<Vec<u8>>> = HashMap::new(); let mut get = |id: u8| rep.entry(id).or_insert_with(|| { let mut r = vec![0u8; len.max(1)]; r[0] = id; if unsafe { HidD_GetFeature(f.0, r.as_mut_ptr(), len as u32) } != 0 { Some(r) } else { None } }).clone();
